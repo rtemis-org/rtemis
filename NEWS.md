@@ -1,3 +1,8 @@
+# rtemis 1.4.5
+
+- `observed_predicted_table()` returns the observed and predicted values of a regression model with the least-squares line of each sample. The line and its R-squared come from every case; `max_points` bounds the points returned, as a random sample that keeps the extreme values.
+- `roc_table()` and `pr_table()` give `n_vertices`, the number of vertices of each curve before `max_points` is applied.
+
 # rtemis 1.4.4
 
 - `plot_true_pred()` names the observed values "Observed" on the x axis and in its messages.

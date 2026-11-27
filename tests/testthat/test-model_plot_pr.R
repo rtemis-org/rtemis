@@ -207,7 +207,16 @@ test_that("pr_table() returns the curves plot_pr() draws", {
   expect_s3_class(curves, "data.table")
   expect_named(
     curves,
-    c("sample", "class", "recall", "precision", "ap", "prevalence", "omitted")
+    c(
+      "sample",
+      "class",
+      "recall",
+      "precision",
+      "ap",
+      "prevalence",
+      "omitted",
+      "n_vertices"
+    )
   )
   expect_identical(
     as.character(unique(curves[["sample"]])),

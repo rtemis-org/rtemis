@@ -122,7 +122,8 @@ draw_model_pr <- function(
 #'
 #' @return data.table with columns `sample`; `resample`, for `variant =
 #'   "per_resample"`; `class`; `recall`; `precision`; `ap` and `prevalence`,
-#'   constant within a curve; and `omitted`.
+#'   constant within a curve; `omitted`; and `n_vertices`, the number of vertices
+#'   of the curve before `max_points` is applied.
 #'
 #' @author EDG
 #' @export

@@ -223,7 +223,7 @@ test_that("roc_table() returns the curves plot_roc() draws", {
   expect_true(data.table::is.data.table(curves))
   expect_identical(
     names(curves),
-    c("sample", "class", "fpr", "tpr", "auc", "omitted")
+    c("sample", "class", "fpr", "tpr", "auc", "omitted", "n_vertices")
   )
   expect_identical(
     unique(curves[["sample"]]),
@@ -273,6 +273,8 @@ test_that("roc_table() caps the vertices of each curve and keeps its ends", {
   full <- roc_table(mod, "training")
   capped <- roc_table(mod, "training", max_points = 10L)
   expect_lte(NROW(capped), 10L)
+  expect_identical(unique(full[["n_vertices"]]), NROW(full))
+  expect_identical(unique(capped[["n_vertices"]]), NROW(full))
   expect_equal(
     capped[["fpr"]][c(1L, NROW(capped))],
     full[["fpr"]][c(1L, NROW(full))]
