@@ -64,7 +64,7 @@ draw_supervised_session <- function(
     # Outline failed/aborted nodes. The fill still encodes the kind, so a failed
     # parallel cell keeps its siblings' color, and the red border marks the
     # failure.
-    border = "failed",
+    border = "incomplete",
     xlab = "Elapsed (ms)",
     title = title,
     palette = unname(cols),

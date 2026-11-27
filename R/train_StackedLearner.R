@@ -190,7 +190,7 @@ method(train_, StackedLearnerHyperparameters) <- function(
       },
       numeric(length(test_rows))
     )
-    node_exit(fold_node, status = "ok")
+    node_exit(fold_node, status = "completed")
     # `vapply` over a single held-out case returns a bare vector.
     matrix(out, nrow = length(test_rows), dimnames = list(NULL, entries))
   }
@@ -235,7 +235,7 @@ method(train_, StackedLearnerHyperparameters) <- function(
       execution_config = execution_config,
       verbosity = verbosity - 1L
     )
-    node_exit(meta_node, status = "ok")
+    node_exit(meta_node, status = "completed")
   }
 
   # Refit the library ----

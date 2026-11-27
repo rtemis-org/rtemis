@@ -389,7 +389,7 @@ method(train_, ConditionalSuperLearnerHyperparameters) <- function(
       ".",
       verbosity = verbosity
     )
-    node_exit(iteration_node, status = "ok")
+    node_exit(iteration_node, status = "completed")
     if (iteration == n_iterations) {
       break
     }

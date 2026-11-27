@@ -249,7 +249,7 @@ tune_GridSearch <- function(
         r[["resample_id"]],
         ")"
       ),
-      status = if (failed_cell) "error" else "ok",
+      status = if (failed_cell) "failed" else "completed",
       meta = list(resample_id = r[["resample_id"]], error = r[["error"]]),
       t_start = r[["t_start"]],
       t_end = r[["t_end"]]

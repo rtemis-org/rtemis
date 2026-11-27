@@ -581,7 +581,7 @@ testthat::test_that("the progress sink reports monotonic fold completions", {
   )))
   statuses <- vapply(seen, function(m) m[["status"]], character(1L))
   expect_identical(statuses[[1L]], "start")
-  expect_identical(statuses[[length(statuses)]], "done")
+  expect_identical(statuses[[length(statuses)]], "completed")
   expect_identical(as.numeric(seen[[length(seen)]][["current"]]), 4)
 })
 
@@ -625,7 +625,7 @@ testthat::test_that("a failed parallel fold is tolerated under 'continue'", {
   expect_gt(
     sum(vapply(
       mod@session@events,
-      function(e) identical(e[["status"]], "error"),
+      function(e) identical(e[["status"]], "failed"),
       logical(1L)
     )),
     0L

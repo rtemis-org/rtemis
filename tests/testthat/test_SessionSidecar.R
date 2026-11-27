@@ -11,7 +11,7 @@ make_event <- function(
   parent,
   kind,
   label = NULL,
-  status = "ok",
+  status = "completed",
   start_s = 0,
   end_s = 1,
   meta = list()

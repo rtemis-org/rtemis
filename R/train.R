@@ -818,7 +818,7 @@ train <- function(
         fold_node <- session_add_node(
           "outer_fold",
           label = paste0(i, "/", n_outer),
-          status = if (res[["failed"]]) "error" else "ok",
+          status = if (res[["failed"]]) "failed" else "completed",
           meta = list(fold = i, error = res[["error_message"]]),
           t_start = res[["t_start"]],
           t_end = res[["t_end"]]
@@ -914,7 +914,7 @@ train <- function(
       )
       # Which member won, so the fitted model reports it.
       hyperparameters@variant <- tuner@best_variant
-      node_exit(tune_node, status = "ok")
+      node_exit(tune_node, status = "completed")
     } # /Tune
 
     # User-level preprocessing ----
@@ -961,7 +961,7 @@ train <- function(
       }
       # Preprocessing may add columns (one-hot) or drop them (constants).
       ncols <- ncol(x)
-      node_exit(prep_node, status = "ok")
+      node_exit(prep_node, status = "completed")
     } else {
       preprocessor <- NULL
     } # /User-level preprocessing
@@ -1050,7 +1050,7 @@ train <- function(
       }
       # Number of columns changes after decomposition.
       ncols <- ncol(x)
-      node_exit(decomp_node, status = "ok")
+      node_exit(decomp_node, status = "completed")
     }
 
     # IFW ----
@@ -1111,7 +1111,7 @@ train <- function(
       execution_config = execution_config, # used by LightRuleFit
       verbosity = verbosity
     )
-    node_exit(algo_node, status = "ok")
+    node_exit(algo_node, status = "completed")
 
     model <- trained[["model"]]
     # Values the algorithm resolved at train time (LightGBM's `objective` from
@@ -1216,7 +1216,7 @@ train <- function(
       }
     }
 
-    node_exit(predict_node, status = "ok")
+    node_exit(predict_node, status = "completed")
 
     # Variable importance ----
     # Skipped during tuning (inner resampling): those models are discarded and only
@@ -1226,7 +1226,7 @@ train <- function(
     if (hyperparameters@tuned != TUNED_STATUS_TUNING) {
       varimp_node <- node_enter("varimp", label = algorithm)
       varimp <- varimp_super(model = model)
-      node_exit(varimp_node, status = "ok")
+      node_exit(varimp_node, status = "completed")
     }
 
     # Inner path: Return Supervised ----
@@ -1256,7 +1256,7 @@ train <- function(
       question = question,
       data_fingerprint = training_fingerprint
     )
-    node_exit(metrics_node, status = "ok")
+    node_exit(metrics_node, status = "completed")
   } else {
     # === Outer Aggregation path === ----
     # Reached after outer resampling. Each sub-model (Supervised) in `models`
@@ -1314,7 +1314,7 @@ train <- function(
   # daemon attaches the session it built, which is how those nodes travel home to be
   # grafted.
   if (session_created) {
-    node_exit(root_node, status = "ok")
+    node_exit(root_node, status = "completed")
     mod@session <- session_finalize()
   }
 
@@ -1479,7 +1479,7 @@ make_outer_fold_runner <- function(
     failed <- inherits(model, "condition")
     node_exit(
       fold_node,
-      status = if (failed) "error" else "ok",
+      status = if (failed) "failed" else "completed",
       error = if (failed) model else NULL
     )
     if (failed && fatal) {

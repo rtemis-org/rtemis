@@ -19,12 +19,12 @@ make_session <- function() {
     )
   }
   events <- list(
-    ev("n1", NULL, "train", "CART Classification", "ok", 0, 2),
-    ev("n2", "n1", "tune", NULL, "ok", 0, 1),
-    ev("n3", "n2", "grid_cell", "#1", "ok", 0, 0.4),
-    ev("n4", "n2", "grid_cell", "#2", "error", 0.4, 0.5),
-    ev("n5", "n1", "train_alg", "CART", "ok", 1, 1.8),
-    ev("n6", "n1", "predict", NULL, "ok", 1.8, 2)
+    ev("n1", NULL, "train", "CART Classification", "completed", 0, 2),
+    ev("n2", "n1", "tune", NULL, "completed", 0, 1),
+    ev("n3", "n2", "grid_cell", "#1", "completed", 0, 0.4),
+    ev("n4", "n2", "grid_cell", "#2", "failed", 0.4, 0.5),
+    ev("n5", "n1", "train_alg", "CART", "completed", 1, 1.8),
+    ev("n6", "n1", "predict", NULL, "completed", 1.8, 2)
   )
   SS(id = "test", events = events, started = t0, finished = t0 + 2)
 }
