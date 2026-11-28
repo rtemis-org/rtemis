@@ -4715,7 +4715,9 @@ test_that("a record reports what ran, not what was asked for", {
   hp <- rec[["folds"]][[1L]][["hyperparameters"]]
   expect_identical(hp[["objective"]], "multiclass")
   expect_identical(hp[["origin"]][["objective"]], "default")
-  expect_identical(rec[["provenance"]][["outcome"]], "completed")
+  expect_identical(rec[["provenance"]][["status"]], "completed")
+  expect_true("cause" %in% names(rec[["provenance"]]))
+  expect_null(rec[["provenance"]][["cause"]])
   expect_true(nzchar(rec[["provenance"]][["implementation"]][["version"]]))
   expect_identical(rec[["provenance"]][["implementation"]][["language"]], "r")
 })

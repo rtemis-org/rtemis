@@ -32,7 +32,7 @@ Imports:
     openssl,
     parallel,
     parallelly,
-    rtemis.core (>= 0.4.7),
+    rtemis.core (>= 0.5.0),
     rtemis.draw (>= 0.5.5),
     stats,
     S7,

@@ -259,7 +259,7 @@ lgb2rules <- function(
   }) |>
     unlist()
   if (verbosity > 0L) {
-    msgdone()
+    msgend()
   }
   if (return_unique) unique(rules) else rules
 } # /rtemis::lgb2rules
@@ -301,7 +301,7 @@ method(extract_rules, class_lgb.Booster) <- function(
     rules
   }
   if (verbosity > 0L) {
-    msgdone()
+    msgend()
     msg0(
       "Extracted ",
       highlight(length(rules)),

@@ -325,7 +325,12 @@ node_enter <- function(kind, label = NULL, meta = list(), total = NULL) {
 #' @author EDG
 #' @keywords internal
 #' @noRd
-node_exit <- function(node_id, status = "completed", meta = list(), error = NULL) {
+node_exit <- function(
+  node_id,
+  status = "completed",
+  meta = list(),
+  error = NULL
+) {
   if (is.null(node_id)) {
     return(invisible(NULL))
   }
@@ -355,7 +360,7 @@ node_exit <- function(node_id, status = "completed", meta = list(), error = NULL
   if (!is.na(pos)) {
     s[["stack"]] <- s[["stack"]][seq_len(pos - 1L)]
   }
-  session_emit_sink(rec, phase = status)
+  session_emit_sink(rec, phase = "end")
   invisible(NULL)
 } # /rtemis::node_exit
 
@@ -424,8 +429,12 @@ session_clear <- function() {
 #' `n1` again, so the same id names an `outer_fold` in one event and a `train_alg` in the
 #' next. Without the session id the stream cannot be assembled into a tree at all.
 #'
+#' The envelope's `level` is the severity, `"error"` for a failed node and `"info"`
+#' otherwise; `phase` is `"start"` or `"end"`; `status` is the node's status, `"running"`
+#' at the start and `"completed"`, `"failed"`, or `"aborted"` at the end.
+#'
 #' @param rec List: Node record.
-#' @param phase Character: `"start"`, `"completed"`, `"failed"`, or `"aborted"`.
+#' @param phase Character \{"start", "end"\}: The moment of the node the event marks.
 #' @param total Optional Integer: Expected child count.
 #'
 #' @return Invisible NULL.
@@ -443,13 +452,14 @@ session_emit_sink <- function(rec, phase, total = NULL) {
     text = paste0(rec[["kind"]], session_label_suffix(rec)),
     caller = "train",
     ts = format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
-    level = if (phase == "failed") "error" else "info",
+    level = if (identical(rec[["status"]], "failed")) "error" else "info",
+    phase = phase,
     session_id = if (!is.null(s)) s[["id"]] else NA_character_,
     node_id = rec[["node_id"]],
     parent_id = rec[["parent_id"]],
     kind = rec[["kind"]],
     label = rec[["label"]],
-    status = phase,
+    status = rec[["status"]],
     total = total
   ))
   invisible(NULL)
@@ -614,7 +624,7 @@ session_add_node <- function(
   )
   s[["nodes"]][[node_id]] <- rec
   s[["order"]] <- c(s[["order"]], node_id)
-  session_emit_sink(rec, phase = status)
+  session_emit_sink(rec, phase = "end")
   node_id
 } # /rtemis::session_add_node
 

@@ -204,7 +204,7 @@ check_supervised <- function(
   check_factor_levels(x = x, y = dat_validation, z = dat_test)
 
   if (verbosity > 0L) {
-    msgdone()
+    msgend()
   }
   invisible()
 } # /rtemis::check_supervised
@@ -315,7 +315,7 @@ check_unsupervised_data <- function(x, allow_missing = FALSE, verbosity = 1L) {
     )
   }
   if (verbosity > 0L) {
-    msgdone()
+    msgend()
   }
   invisible()
 } # /rtemis::check_unsupervised_data

@@ -110,7 +110,14 @@ test_that("session_timeline flags failed and aborted nodes", {
       end_s = 1
     ),
     make_event("n3", "n1", "tune", status = "aborted", start_s = 1, end_s = 2),
-    make_event("n4", "n1", "predict", status = "completed", start_s = 2, end_s = 3)
+    make_event(
+      "n4",
+      "n1",
+      "predict",
+      status = "completed",
+      start_s = 2,
+      end_s = 3
+    )
   )
   tl <- session_timeline(make_session(events))
   expect_equal(tl[["incomplete"]], c(FALSE, TRUE, TRUE, FALSE))

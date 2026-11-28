@@ -51,9 +51,17 @@ session_info <- function() {
 .session_info_cache <- new.env(parent = emptyenv())
 
 
-# %% RUN_OUTCOMES ----
-# How a run ended. A canceled or failed run also gets a record.
-RUN_OUTCOMES <- c("completed", "failed", "canceled")
+# %% RUN_STATUSES ----
+# The statuses a run, or a node of its session, ends with: it ran to its end, an error
+# ended it, or an interrupt, a request, a time limit, or a shutdown ended it. A failed or
+# aborted run also gets a record.
+RUN_STATUSES <- c("completed", "failed", "aborted")
+
+
+# %% ABORT_CAUSES ----
+# What ended an aborted run: a request to abort it, an interrupt, a time limit, or the
+# shutdown of the process that ran it.
+ABORT_CAUSES <- c("request", "interrupt", "time_limit", "shutdown")
 
 
 # %% Implementation ----
@@ -120,8 +128,9 @@ method(repr, Implementation) <- function(x, output_type = NULL, ...) {
 #' @field platform Character: Platform the run executed on.
 #' @field started,finished Character: ISO 8601 timestamps.
 #' @field elapsed_seconds Numeric [0, Inf): Wall-clock duration.
-#' @field outcome Character \{"completed", "failed", "canceled"\}: How the run
-#'   ended.
+#' @field status Character \{"completed", "failed", "aborted"\}: How the run ended.
+#' @field cause Optional Character \{"request", "interrupt", "time_limit", "shutdown"\}:
+#'   What ended an aborted run; `NULL` for a run that completed or failed.
 #' @field data_training,data_validation,data_test Optional `DataFingerprint`: Identity of
 #'   each dataset used.
 #'
@@ -155,10 +164,15 @@ Provenance <- schema_class(
       min = 0,
       description = "Wall-clock duration of the run, in seconds."
     ),
-    outcome = prop_string(
+    status = prop_string(
       "completed",
-      enum = RUN_OUTCOMES,
-      description = "How the run ended: completed, failed, or canceled."
+      enum = RUN_STATUSES,
+      description = "How the run ended: completed, failed, or aborted."
+    ),
+    cause = prop_string(
+      enum = ABORT_CAUSES,
+      nullable = TRUE,
+      description = "What ended an aborted run: request, interrupt, time_limit, or shutdown; null for a run that completed or failed."
     ),
     # One fingerprint per dataset the run saw. A path is not identity -- the
     # file at a path can change -- so the record carries the hash, and
@@ -178,6 +192,15 @@ Provenance <- schema_class(
       DataFingerprint,
       nullable = TRUE,
       description = "Identity of the test dataset."
+    )
+  ),
+  rules = list(
+    PresenceRule(
+      id = "provenance.abort-cause",
+      property = "cause",
+      when = SchemaPredicate(property = "status", equals = "aborted"),
+      forbid_otherwise = TRUE,
+      message = "cause must be set when status is aborted, and null otherwise."
     )
   ),
   publication = SchemaPublication(

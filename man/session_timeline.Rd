@@ -18,8 +18,8 @@ depth (duplicates disambiguated with \code{" #<n>"} suffixes).
 \item \code{start} Numeric: Node start, milliseconds from session start.
 \item \code{end} Numeric: Node end, milliseconds from session start.
 \item \code{kind} Character: Node kind (e.g. \code{"tune"}, \code{"grid_cell"}, \code{"train_alg"}).
-\item \code{status} Character \{"ok", "error", "aborted", "running"\}: Node status.
-\item \code{failed} Logical: \code{TRUE} when \code{status} is \code{"error"} or \code{"aborted"}.
+\item \code{status} Character \{"completed", "failed", "aborted", "running"\}: Node status.
+\item \code{incomplete} Logical: \code{TRUE} when \code{status} is \code{"failed"} or \code{"aborted"}.
 \item \code{tip} Character: Preformatted tooltip text (\code{"name -- duration [status]"}).
 }
 }

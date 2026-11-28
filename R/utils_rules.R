@@ -45,7 +45,7 @@ match_cases_by_rules <- function(x, rules, prefix = "Rule_", verbosity = 1L) {
     colnames(cxr) <- paste0(prefix, seq_len(n_rules))
   }
   if (verbosity > 0L) {
-    msgdone()
+    msgend()
   }
   cxr
 } # /rtemis::match_cases_by_rules

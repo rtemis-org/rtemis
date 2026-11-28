@@ -427,14 +427,16 @@ record_names <- function(cls, base) {
 #' `sessionInfo()` stays where it is.
 #'
 #' @param x `Supervised` or `SupervisedRes` object.
-#' @param outcome Character: How the run ended; see `RUN_OUTCOMES`.
+#' @param status Character \{"completed", "failed", "aborted"\}: How the run ended.
+#' @param cause Optional Character \{"request", "interrupt", "time_limit", "shutdown"\}: What
+#'   ended an aborted run.
 #'
 #' @return `Provenance` object.
 #'
 #' @author EDG
 #' @keywords internal
 #' @noRd
-provenance_of <- function(x, outcome = "completed") {
+provenance_of <- function(x, status = "completed", cause = NULL) {
   # A pipeline result carries no observability session, so timing and
   # environment come from the current one. A `Supervised` records its own.
   has <- function(nm) nm %in% names(S7_class(x)@properties)
@@ -461,7 +463,8 @@ provenance_of <- function(x, outcome = "completed") {
     } else {
       as.numeric(difftime(finished, started, units = "secs"))
     },
-    outcome = outcome,
+    status = status,
+    cause = cause,
     data_training = if (has("data_fingerprint")) prop(x, "data_fingerprint")
   )
 } # /rtemis::provenance_of
@@ -508,16 +511,20 @@ record <- new_generic("record", "x")
 # %% record.Supervised ----
 #' @author EDG
 #' @noRd
-method(record, Supervised) <- function(x, outcome = "completed") {
-  supervised_record(x, folds = list(x), outcome = outcome)
+method(record, Supervised) <- function(x, status = "completed", cause = NULL) {
+  supervised_record(x, folds = list(x), status = status, cause = cause)
 } # /rtemis::record.Supervised
 
 
 # %% record.SupervisedRes ----
 #' @author EDG
 #' @noRd
-method(record, SupervisedRes) <- function(x, outcome = "completed") {
-  supervised_record(x, folds = x@models, outcome = outcome)
+method(record, SupervisedRes) <- function(
+  x,
+  status = "completed",
+  cause = NULL
+) {
+  supervised_record(x, folds = x@models, status = status, cause = cause)
 } # /rtemis::record.SupervisedRes
 
 
@@ -531,14 +538,21 @@ method(record, SupervisedRes) <- function(x, outcome = "completed") {
 #'
 #' @param x `Supervised` or `SupervisedRes` object.
 #' @param folds List of `Supervised` objects: the models fitted.
-#' @param outcome Character: How the run ended; see `RUN_OUTCOMES`.
+#' @param status Character \{"completed", "failed", "aborted"\}: How the run ended.
+#' @param cause Optional Character \{"request", "interrupt", "time_limit", "shutdown"\}: What
+#'   ended an aborted run.
 #'
 #' @return Named list conforming to `supervised/r/v1/record.json`.
 #'
 #' @author EDG
 #' @keywords internal
 #' @noRd
-supervised_record <- function(x, folds, outcome = "completed") {
+supervised_record <- function(
+  x,
+  folds,
+  status = "completed",
+  cause = NULL
+) {
   input <- prop(x, "config")
   if (is.null(input)) {
     rtemis.core::abort(
@@ -578,7 +592,7 @@ supervised_record <- function(x, folds, outcome = "completed") {
       # Each fold's full metrics are in `folds`.
       metrics = sample_metrics(x, metric_row),
       metrics_sd = sample_metrics(x, metric_sd_row),
-      provenance = S7_to_list(provenance_of(x, outcome = outcome)),
+      provenance = S7_to_list(provenance_of(x, status = status, cause = cause)),
       # Filled by `write_record()`, which is where a file exists to point at.
       # Present and null here so that a record built but not written states the
       # same fields as one that was.
@@ -833,14 +847,19 @@ family_discriminator <- function(x) {
 # %% record.Decomposition ----
 #' @author EDG
 #' @noRd
-method(record, Decomposition) <- function(x, outcome = "completed") {
+method(record, Decomposition) <- function(
+  x,
+  status = "completed",
+  cause = NULL
+) {
   pipeline_record(
     x,
     "decompose",
     x@decompose_config,
     "decomposition_config",
     x@config,
-    outcome,
+    status,
+    cause,
     metrics_block = TRUE,
     metrics = x@metrics
   )
@@ -850,14 +869,15 @@ method(record, Decomposition) <- function(x, outcome = "completed") {
 # %% record.Clustering ----
 #' @author EDG
 #' @noRd
-method(record, Clustering) <- function(x, outcome = "completed") {
+method(record, Clustering) <- function(x, status = "completed", cause = NULL) {
   pipeline_record(
     x,
     "cluster",
     x@cluster_config,
     "clustering_config",
     x@config,
-    outcome,
+    status,
+    cause,
     metrics_block = TRUE,
     metrics = x@metrics
   )
@@ -877,7 +897,9 @@ method(record, Clustering) <- function(x, outcome = "completed") {
 #' @param input S7 config object the run was given.
 #' @param block Character: the input's field holding the algorithm config.
 #' @param resolved S7 config object the run used.
-#' @param outcome Character: How the run ended; see `RUN_OUTCOMES`.
+#' @param status Character \{"completed", "failed", "aborted"\}: How the run ended.
+#' @param cause Optional Character \{"request", "interrupt", "time_limit", "shutdown"\}: What
+#'   ended an aborted run.
 #'
 #' @return Named list conforming to the family's `record.json`.
 #'
@@ -890,7 +912,8 @@ pipeline_record <- function(
   input,
   block,
   resolved,
-  outcome,
+  status,
+  cause = NULL,
   metrics_block = FALSE,
   metrics = NULL
 ) {
@@ -923,7 +946,7 @@ pipeline_record <- function(
     out,
     list(
       origin = own[["origin"]][intersect(own_names, names(own[["origin"]]))],
-      provenance = S7_to_list(provenance_of(x, outcome = outcome))
+      provenance = S7_to_list(provenance_of(x, status = status, cause = cause))
     )
   )
 } # /rtemis::pipeline_record

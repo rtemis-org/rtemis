@@ -4812,7 +4812,7 @@ spec_to_schema <- function(
 # - "derived"  computed by the run from the data (LightGBM's `objective` from
 #              the outcome type, the centers `preprocess()` learns)
 # - "tuned"    selected by the Tuner from a search space
-# - "unset"    the run never determined it -- it failed or was canceled first.
+# - "unset"    the run never determined it -- it failed or was aborted first.
 #              The value is `null`, so an incomplete record still states
 #              something true about every field.
 #
