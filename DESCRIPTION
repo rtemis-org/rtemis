@@ -33,7 +33,7 @@ Imports:
     parallel,
     parallelly,
     rtemis.core (>= 0.5.0),
-    rtemis.draw (>= 0.5.5),
+    rtemis.draw (>= 0.6.0),
     stats,
     S7,
     utils

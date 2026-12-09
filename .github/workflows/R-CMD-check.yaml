@@ -68,7 +68,7 @@ jobs:
           extra-packages: any::rcmdcheck
           needs: check
           cache: always
-          cache-version: 6
+          cache-version: 7
       - uses: r-lib/actions/check-r-package@v2
         timeout-minutes: 35
         with:
