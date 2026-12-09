@@ -644,3 +644,76 @@ test_that("the GOSS rules read a search domain, not just a value", {
     "lightgbm.goss-share"
   )
 })
+
+
+# %% Rounds trained and rounds predicted ----
+# lgb.train() records `best_iter` from the validation set whether or not
+# it stops early, and predict() uses that iteration by default. A fit that
+# trains a fixed number of rounds predicts with every round it trained.
+.lgb_rounds_data <- function() {
+  set.seed(2026L)
+  n <- 240L
+  dat <- as.data.frame(matrix(stats::rnorm(n * 5L), n, 5L))
+  dat[["y"]] <- factor(
+    ifelse(
+      stats::runif(n) < stats::plogis(dat[["V1"]] - dat[["V2"]]),
+      "b",
+      "a"
+    ),
+    levels = c("a", "b")
+  )
+  list(train = dat[1:120, ], validation = dat[121:180, ], test = dat[181:240, ])
+}
+
+.predicts_with_every_round <- function(mod, newdata) {
+  xm <- as.matrix(features(newdata))
+  default <- unname(stats::predict(mod@model, xm))
+  every <- unname(stats::predict(
+    mod@model,
+    xm,
+    num_iteration = mod@model[["current_iter"]]()
+  ))
+  isTRUE(all.equal(default, every))
+}
+
+test_that("force_nrounds with a validation set trains and predicts every round", {
+  dat <- .lgb_rounds_data()
+  mod <- train(
+    dat[["train"]],
+    dat_validation = dat[["validation"]],
+    hyperparameters = setup_LightGBM(force_nrounds = 60L, learning_rate = 0.3),
+    execution_config = setup_SerialExecution(seed = 24L),
+    verbosity = 0L
+  )
+  expect_identical(as.integer(mod@model[["current_iter"]]()), 60L)
+  expect_true(.predicts_with_every_round(mod, dat[["test"]]))
+})
+
+test_that("LightRF with a validation set predicts with every tree", {
+  dat <- .lgb_rounds_data()
+  mod <- train(
+    dat[["train"]],
+    dat_validation = dat[["validation"]],
+    hyperparameters = setup_LightRF(nrounds = 40L),
+    execution_config = setup_SerialExecution(seed = 24L),
+    verbosity = 0L
+  )
+  expect_identical(as.integer(mod@model[["current_iter"]]()), 40L)
+  expect_true(.predicts_with_every_round(mod, dat[["test"]]))
+})
+
+test_that("LightGBM backend warnings stay silent at default verbosity", {
+  dat <- .lgb_rounds_data()
+  out <- utils::capture.output(
+    train(
+      dat[["train"]],
+      hyperparameters = setup_LightGBM(
+        force_nrounds = 20L,
+        min_data_in_leaf = 200L
+      ),
+      execution_config = setup_SerialExecution(seed = 24L)
+    ),
+    type = "output"
+  )
+  expect_false(any(grepl("[LightGBM] [Warning]", out, fixed = TRUE)))
+})

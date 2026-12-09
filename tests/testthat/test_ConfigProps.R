@@ -997,17 +997,19 @@ test_that("a record keeps unset fields rather than omitting them", {
 # collection names require a declared map to survive serialization.
 
 test_that("a one-element array value stays an array on the wire", {
-  hp <- setup_GLMNET(lambda = 0.1)
+  hp <- setup_GLMNET(penalty_factor = 0.5)
   wire <- wire_value(
-    prop(hp, "lambda"),
-    S7_class(hp)@properties[["lambda"]]
+    prop(hp, "penalty_factor"),
+    S7_class(hp)@properties[["penalty_factor"]]
   )
   # `toJSON(auto_unbox = TRUE)` unboxes a bare length-1 vector; `AsIs` is what
   # stops it.
   expect_s3_class(wire, "AsIs")
   expect_identical(
-    as.character(jsonlite::toJSON(list(lambda = wire), auto_unbox = TRUE)),
-    '{"lambda":[0.1]}'
+    as.character(
+      jsonlite::toJSON(list(penalty_factor = wire), auto_unbox = TRUE)
+    ),
+    '{"penalty_factor":[0.5]}'
   )
 })
 

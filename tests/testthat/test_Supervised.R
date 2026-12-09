@@ -615,6 +615,46 @@ test_that("train() LinearSVM Multiclass Classification succeeds", {
   expect_s7_class(mod_c3_linearsvm, Classification)
 })
 
+## {LinearSVM}[train]<Classification> IFW ----
+test_that("SVM ifw weights each class by its inverse frequency", {
+  dat <- iris[c(1:50, 51:62, 101:150), ]
+  dat[["Species"]] <- droplevels(dat[["Species"]])
+  for (setup in list(setup_LinearSVM, setup_RadialSVM)) {
+    mod <- train(dat, hyperparameters = setup(ifw = TRUE), verbosity = 0L)
+    gamma <- mod@hyperparameters[["gamma"]]
+    reference <- e1071::svm(
+      x = features(dat),
+      y = outcome(dat),
+      kernel = mod@hyperparameters[["kernel"]],
+      cost = 1,
+      gamma = if (is.null(gamma)) 1 else gamma,
+      class.weights = ifw(dat[["Species"]], "class_weights", verbosity = 0L)
+    )
+    expect_equal(mod@model[["coefs"]], reference[["coefs"]])
+    expect_equal(mod@model[["rho"]], reference[["rho"]])
+  }
+  expect_error(
+    train(
+      dat,
+      hyperparameters = setup_LinearSVM(),
+      weights = seq_len(NROW(dat)) / NROW(dat),
+      verbosity = 0L
+    ),
+    "vary within",
+    class = "rtemis_unsupported_error"
+  )
+})
+
+test_that("SVM scale controls feature standardization", {
+  expect_true(all(mod_c_linearsvm@model[["scaled"]]))
+  unscaled <- train(
+    datc2_train,
+    hyperparameters = setup_LinearSVM(scale = FALSE),
+    verbosity = 0L
+  )
+  expect_false(any(unscaled@model[["scaled"]]))
+})
+
 ## {LinearSVM}[train]<ClassificationRes> ----
 resmod_c_linearsvm <- train(
   x = datc2,

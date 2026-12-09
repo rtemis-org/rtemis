@@ -163,9 +163,9 @@ schema-roundtrip artifacts report:
 schema-diff before after report:
     python3 tools/schema-diff.py "{{ before }}" "{{ after }}" "{{ report }}"
 
-[doc("Compile the real generated schema graph and validate serialized documents")]
-schema-graph artifacts report:
-    {{ rscript }} tools/schema-graph.R "{{ artifacts }}" "{{ report }}"
+[doc("Compile the real generated schema graph and validate serialized documents; `published` supplies other implementations' documents")]
+schema-graph artifacts report published="":
+    {{ rscript }} tools/schema-graph.R "{{ artifacts }}" "{{ report }}" "{{ published }}"
 
 [doc("Export class-rule boundary cases for an independent JSONLogic evaluator")]
 schema-rules report:

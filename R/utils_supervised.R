@@ -517,37 +517,6 @@ class_imbalance <- function(x) {
 } # /rtemis::class_imbalance
 
 
-# expand_grid.R
-# ::rtemis::
-# 2025- EDG rtemis.org
-
-#' Expand Grid
-#'
-#' Expand grid, converting NULL values to "null"
-#'
-#' A data.frame cannot hold NULL, so the "null" strings are converted back to NULL
-#' downstream. A character value "null" in the input is therefore read as NULL.
-#'
-#' @param x named list
-#'
-#' @return data.frame
-#'
-#' @author EDG
-#' @keywords internal
-#' @noRd
-#'
-#' @examples
-#' x <- list(a = c(1, 2, 3), b = NULL, c = c("z", "v"))
-#' expand_grid(x)
-expand_grid <- function(x, stringsAsFactors = FALSE) {
-  stopifnot(is.list(x))
-  # Convert all NULL to "null"
-  x <- lapply(x, function(e) if (is.null(e)) "null" else e)
-  # Expand grid
-  expand.grid(x, stringsAsFactors = stringsAsFactors)
-} # /expand_grid
-
-
 # %% project_frame ----
 #' Select predictors and place the outcome last
 #'

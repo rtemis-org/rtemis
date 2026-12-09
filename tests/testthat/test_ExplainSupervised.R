@@ -276,16 +276,60 @@ test_that("estimator, value function and scale are resolved and recorded", {
 test_that("explain() records what it explained and what it explained against", {
   mod <- .lgb_regression()
   newdata <- .regression_dat[1:3, .explain_feats]
-  background <- .regression_dat[, .explain_feats]
-  x <- explain(mod, newdata, background = background, verbosity = 0L)
+  background <- .regression_dat[1:20, .explain_feats]
+  x <- explain(
+    mod,
+    newdata,
+    background = background,
+    config = setup_SHAP(estimator = "kernel", perturbation = "interventional"),
+    verbosity = 0L
+  )
   expect_identical(x@data_fingerprint@hash, data_fingerprint(newdata)@hash)
   expect_identical(
     x@background_fingerprint@hash,
     data_fingerprint(background)@hash
   )
-  # No background is a legitimate answer for a path-dependent estimator, which
-  # takes its baseline from the model itself.
+  # A path-dependent estimator takes its baseline from the model itself.
   expect_null(explain(mod, newdata, verbosity = 0L)@background_fingerprint)
+})
+
+
+test_that("TreeSHAP refuses a background, which it would not use", {
+  mod <- .lgb_regression()
+  expect_error(
+    explain(
+      mod,
+      .regression_dat[1:3, .explain_feats],
+      background = .regression_dat[, .explain_feats],
+      verbosity = 0L
+    ),
+    "takes no background",
+    class = "rtemis_input_error"
+  )
+})
+
+
+test_that("sampling the background leaves the caller's RNG state unchanged", {
+  dat <- .regression_dat[, c(.explain_feats, "y")]
+  mod <- train(dat, hyperparameters = setup_GLM(), verbosity = 0L)
+  set.seed(1L)
+  before <- .Random.seed
+  x <- explain(
+    mod,
+    dat[1:3, .explain_feats],
+    background = dat[, .explain_feats],
+    config = setup_SHAP(background_n = 10L, seed = 7L),
+    verbosity = 0L
+  )
+  expect_identical(.Random.seed, before)
+  y <- explain(
+    mod,
+    dat[1:3, .explain_feats],
+    background = dat[, .explain_feats],
+    config = setup_SHAP(background_n = 10L, seed = 7L),
+    verbosity = 0L
+  )
+  expect_identical(x@phi, y@phi)
 })
 
 
@@ -1527,12 +1571,7 @@ test_that("importance is the magnitude, so cancelling contributions still count"
 
 test_that("a multiclass explanation gives one importance measure per class", {
   mod <- .lgb_multiclass()
-  x <- explain(
-    mod,
-    .multiclass_dat[1:5, .explain_feats],
-    background = .multiclass_dat[, .explain_feats],
-    verbosity = 0L
-  )
+  x <- explain(mod, .multiclass_dat[1:5, .explain_feats], verbosity = 0L)
   importance <- get_varimp(x)
   expect_named(
     varimp_table(importance),

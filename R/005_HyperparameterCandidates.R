@@ -154,24 +154,35 @@ is_candidates <- function(x) {
 # %% clean_each ----
 #' Clean each element of a list, naming the element that fails
 #'
-#' `lapply()` would do the work, but a `clean_*()` reports the value it rejected
-#' by deparsing its own argument -- which under `lapply()` is the literal
-#' `X[[i]]`, naming nothing a user could act on. Passing the position through
-#' `arg_name` keeps the message pointing at their input.
+#' A `clean_*()` reports the value it rejects by deparsing its own argument,
+#' which under `lapply()` is the literal `X[[i]]`. Each element is cleaned with
+#' an `arg_name` that names its position, `resamples[[2]]` for the second
+#' element of an argument `resamples`, or `Element 2` when `arg_name` is NULL.
 #'
 #' @param x List to clean.
 #' @param cleaner Function: The `rtemis.core::clean_*()` to apply per element.
 #' @param ... Passed to `cleaner`.
+#' @param arg_name Optional Character: Name of the argument that holds `x`.
 #'
 #' @return List of the same length and names, each element cleaned.
 #'
 #' @author EDG
 #' @keywords internal
 #' @noRd
-clean_each <- function(x, cleaner, ...) {
+clean_each <- function(x, cleaner, ..., arg_name = NULL) {
   out <- lapply(
     seq_along(x),
-    function(i) cleaner(x[[i]], ..., arg_name = paste0("Element ", i))
+    function(i) {
+      cleaner(
+        x[[i]],
+        ...,
+        arg_name = if (is.null(arg_name)) {
+          paste0("Element ", i)
+        } else {
+          paste0(arg_name, "[[", i, "]]")
+        }
+      )
+    }
   )
   names(out) <- names(x)
   out

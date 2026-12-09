@@ -87,15 +87,12 @@ method(train_, LightCARTHyperparameters) <- function(
   )
   params <- Filter(Negate(is.null), params)
 
-  model <- lightgbm::lgb.train(
+  model <- lightgbm_fit(
     params = params,
     data = x,
     nrounds = 1L,
-    valids = list(training = x),
-    early_stopping_rounds = NULL,
-    verbose = verbosity - 2L
+    verbosity = verbosity
   )
-  check_inherits(model, "lgb.Booster")
   # `hyperparameters` is returned because this method resolved values into
   # it (R copied the caller's object, so the caller cannot see them).
   # `train()` adopts them, and the fitted model reports what it used.

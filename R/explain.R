@@ -776,6 +776,19 @@ method(explain, Supervised) <- function(
     config@perturbation
   }
   scale <- resolve_shap_scale(config@scale, x@type, estimator)
+  if (!is.null(background) && estimator %in% SHAP_MODEL_BASELINE_ESTIMATORS) {
+    rtemis.core::abort(
+      estimator,
+      " for ",
+      x@algorithm,
+      " takes no background: it computes the ",
+      perturbation,
+      " value function from the training coverage stored in the trees.\n",
+      "Remove `background`, or use `setup_SHAP(estimator = \"kernel\", ",
+      "perturbation = \"interventional\")` for contributions relative to it.",
+      class = c("rtemis_value_error", "rtemis_input_error")
+    )
+  }
 
   # Both go through the same pipeline as `predict()`: contributions computed
   # from differently transformed features than the predictions they decompose
@@ -1660,10 +1673,9 @@ shap_background <- function(x, background, config, verbosity = 1L) {
   features <- supervised_features(x, background, verbosity = 0L)
   n <- config@background_n
   if (!is.null(n) && n < NROW(features)) {
-    if (!is.null(config@seed)) {
-      set.seed(config@seed)
-    }
-    features <- features[sample.int(NROW(features), n), , drop = FALSE]
+    # `with_seed()` restores the caller's RNG state after the draw.
+    rows <- with_seed(config@seed, sample.int(NROW(features), n))
+    features <- features[rows, , drop = FALSE]
   }
   features
 } # /rtemis::shap_background

@@ -3,20 +3,43 @@
 # EDG rtemis.org
 
 # %% check_numeric_or_factor() ----
+#' Require every predictor to be numeric or a factor
+#'
+#' Each other column is named with its class, and the message names the
+#' conversion.
+#'
+#' @param x tabular data: Predictors.
+#'
+#' @return NULL, invisibly.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
 check_numeric_or_factor <- function(x) {
-  # Every column must be numeric or a factor; any other column is reported.
-  non_numeric_or_factor <- which(
+  unsupported <- which(
     !vapply(x, function(col) is.numeric(col) || is.factor(col), logical(1L))
   )
-  if (length(non_numeric_or_factor) > 0) {
+  n <- length(unsupported)
+  if (n > 0L) {
+    classes <- vapply(
+      x[unsupported],
+      function(col) class(col)[[1L]],
+      character(1L)
+    )
     rtemis.core::abort(
-      "Columns ",
-      paste0(names(x)[non_numeric_or_factor], collapse = ", "),
-      " are not numeric or factor.",
+      n,
+      ngettext(n, " predictor is", " predictors are"),
+      " neither numeric nor a factor: ",
+      paste0("`", names(x)[unsupported], "` (", classes, ")", collapse = ", "),
+      ".\nConvert ",
+      ngettext(n, "it", "each"),
+      " to a factor with factor(), or a logical to 0 and 1 with as.integer(), ",
+      "before training.",
       class = c("rtemis_data_error", "rtemis_input_error")
     )
   }
-}
+  invisible(NULL)
+} # /rtemis::check_numeric_or_factor
 
 
 # %% check_factor_levels.class_data.frame ----

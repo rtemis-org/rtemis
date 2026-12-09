@@ -6,6 +6,19 @@
 - rtemis requires 'rtemis.core' 0.5.0.
 - `observed_predicted_table()` returns the observed and predicted values of a regression model with the least-squares line of each sample. The line and its R-squared come from every case; `max_points` bounds the points returned, as a random sample that keeps the extreme values.
 - `roc_table()` and `pr_table()` give `n_vertices`, the number of vertices of each curve before `max_points` is applied.
+- `setup_LightGBM(force_nrounds = )` trains exactly that number of rounds without early stopping, also with `dat_validation` and during tuning, and the model predicts with every round.
+- A LightRF model trained with `dat_validation` predicts with every tree.
+- Grid search keeps the `lambda` of GLMNET and the `nrounds` of LightGBM that a configuration sets, and fills an unset one with the aggregate of the values its tuning fits selected; `tuning_grid()` marks an unset one with a `.pending_<name>` column.
+- `setup_GLMNET(lambda = )` and `setup_LightRuleFit(lambda_glmnet = )` take one value, or candidates with `tune_over()`.
+- `setup_GLMNET()` sets `ifw = FALSE` by default.
+- `setup_LinearSVM()` and `setup_RadialSVM()` take `scale`. Both apply `ifw = TRUE`, and case weights constant within each class, as class weights, for binary and multiclass outcomes.
+- `setup_KMeans()`, `setup_HardCL()`, and `setup_NeuralGas()` take `nstart`, the number of random starts, 10 by default; the fit with the smallest sum of distances is kept.
+- `explain()` aborts when `background` is passed to TreeSHAP, and samples a background without changing the caller's random number stream.
+- LightRuleFit applies `ifw_lightgbm` and `ifw_glmnet` to classification outcomes and aborts when either is combined with `weights`.
+- The setup functions accept a whole-number double, such as `5`, for every integer argument, including the candidates of `tune_over()`.
+- LightGBM prints the backend's warnings at `verbosity` 2 and above, as LightRF and LightCART do.
+- Tuning LightGBM with `boosting = "dart"` selects `nrounds` from the validation metric of each tuning fit without a backend warning.
+- `train()` names each predictor that is neither numeric nor a factor, with its class and the conversion to apply.
 
 # rtemis 1.4.4
 

@@ -2,6 +2,49 @@
 # ::rtemis::
 # 2025- EDG rtemis.org
 
+# %% svm_class_weights ----
+#' e1071 class weights from case weights
+#'
+#' `e1071::svm()` weights the cost of each class of a classification outcome.
+#' Case weights that are constant within each class, as `ifw` produces, map to
+#' one weight per class.
+#'
+#' @param weights Optional Numeric: Case weights.
+#' @param y Factor or numeric: Outcome.
+#'
+#' @return Named numeric vector, one weight per class present in `y`, or NULL
+#'   when `weights` is NULL.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+svm_class_weights <- function(weights, y) {
+  if (is.null(weights)) {
+    return(NULL)
+  }
+  if (!is.factor(y)) {
+    rtemis.core::abort(
+      "e1071::svm weights the classes of a classification outcome and takes ",
+      "no case weights for a regression. Remove `weights`.",
+      class = c("rtemis_unsupported_error", "rtemis_input_error")
+    )
+  }
+  per_class <- lapply(split(weights, y), unique)
+  per_class <- per_class[lengths(per_class) > 0L]
+  varying <- names(per_class)[lengths(per_class) > 1L]
+  if (length(varying) > 0L) {
+    rtemis.core::abort(
+      "e1071::svm weights each class, and the case weights vary within ",
+      ngettext(length(varying), "class ", "classes "),
+      paste0("'", varying, "'", collapse = ", "),
+      ". Supply one weight per class, or set `ifw = TRUE` without `weights`.",
+      class = c("rtemis_unsupported_error", "rtemis_input_error")
+    )
+  }
+  vapply(per_class, function(w) w[[1L]], numeric(1L))
+} # /rtemis::svm_class_weights
+
+
 # %% train_.LinearSVMHyperparameters ----
 #' Train a Linear SVM model
 #'
@@ -11,7 +54,8 @@
 #'
 #' @param hyperparameters `LinearSVMHyperparameters` object: make using [setup_LinearSVM].
 #' @param x tabular data: Training set.
-#' @param weights Numeric vector: Case weights.
+#' @param weights Optional Numeric vector: Case weights, constant within each
+#'   class of a classification outcome; `train()` computes them from `ifw`.
 #' @param dat_validation Optional tabular data: Not used for Linear SVM.
 #' @param verbosity Integer: If > 0, print messages.
 #'
@@ -31,14 +75,6 @@ method(train_, LinearSVMHyperparameters) <- function(
   # Dependencies ----
   check_dependencies("e1071")
 
-  # Checks ----
-  if (!is.null(weights)) {
-    rtemis.core::abort(
-      "Case weights are not supported by e1071::svm. You can enable `ifw` in the hyperparameters to use inverse frequency weighting instead.",
-      class = "rtemis_unsupported_error"
-    )
-  }
-
   # Hyperparameters ----
   # Hyperparameters must be either untunable or frozen by `train`.
   if (needs_tuning(hyperparameters)) {
@@ -54,13 +90,6 @@ method(train_, LinearSVMHyperparameters) <- function(
     allow_missing = FALSE,
     verbosity = verbosity
   )
-
-  type <- supervised_type(x)
-  n_classes <- if (type == "Classification") {
-    nlevels(outcome(x))
-  } else {
-    NA
-  }
 
   # Preprocess ----
   # One-hot encode
@@ -78,20 +107,8 @@ method(train_, LinearSVMHyperparameters) <- function(
     prp <- NULL
   }
 
-  # Can use class_weights or set class.weights = "inverse" in svm()
-  # if (is.null(weights)) {
-  #   weights <- rep(1, NROW(x))
-  # }
-
   # Train ----
-  class_weights <-
-    if (
-      type == "Classification" && n_classes == 2 && hyperparameters[["ifw"]]
-    ) {
-      "inverse"
-    } else {
-      NULL
-    }
+  class_weights <- svm_class_weights(weights, y)
   # gamma can't be NULL even if not used
   gamma <- hyperparameters[["gamma"]]
   if (is.null(gamma)) {
@@ -103,6 +120,7 @@ method(train_, LinearSVMHyperparameters) <- function(
     kernel = hyperparameters[["kernel"]],
     cost = hyperparameters[["cost"]],
     gamma = gamma,
+    scale = hyperparameters[["scale"]],
     class.weights = class_weights,
     probability = TRUE
   )
@@ -120,7 +138,8 @@ method(train_, LinearSVMHyperparameters) <- function(
 #'
 #' @param hyperparameters `RadialSVMHyperparameters` object: make using [setup_RadialSVM].
 #' @param x tabular data: Training set.
-#' @param weights Numeric vector: Case weights.
+#' @param weights Optional Numeric vector: Case weights, constant within each
+#'   class of a classification outcome; `train()` computes them from `ifw`.
 #' @param dat_validation Optional tabular data: Not used for Radial SVM.
 #' @param verbosity Integer: If > 0, print messages.
 #'
@@ -140,14 +159,6 @@ method(train_, RadialSVMHyperparameters) <- function(
   # Dependencies ----
   check_dependencies("e1071")
 
-  # Checks ----
-  if (!is.null(weights)) {
-    rtemis.core::abort(
-      "Case weights are not supported by e1071::svm. You can enable `ifw` in the hyperparameters to use inverse frequency weighting instead.",
-      class = "rtemis_unsupported_error"
-    )
-  }
-
   # Hyperparameters ----
   # Hyperparameters must be either untunable or frozen by `train`.
   if (needs_tuning(hyperparameters)) {
@@ -163,13 +174,6 @@ method(train_, RadialSVMHyperparameters) <- function(
     allow_missing = FALSE,
     verbosity = verbosity
   )
-
-  type <- supervised_type(x)
-  n_classes <- if (type == "Classification") {
-    nlevels(outcome(x))
-  } else {
-    NA
-  }
 
   # Preprocess ----
   # One-hot encode
@@ -187,20 +191,8 @@ method(train_, RadialSVMHyperparameters) <- function(
     prp <- NULL
   }
 
-  # Can use class_weights or set class.weights = "inverse" in svm()
-  # if (is.null(weights)) {
-  #   weights <- rep(1, NROW(x))
-  # }
-
   # Train ----
-  class_weights <-
-    if (
-      type == "Classification" && n_classes == 2 && hyperparameters[["ifw"]]
-    ) {
-      "inverse"
-    } else {
-      NULL
-    }
+  class_weights <- svm_class_weights(weights, y)
   # gamma can't be NULL even if not used
   gamma <- hyperparameters[["gamma"]]
   if (is.null(gamma)) {
@@ -212,6 +204,7 @@ method(train_, RadialSVMHyperparameters) <- function(
     kernel = hyperparameters[["kernel"]],
     cost = hyperparameters[["cost"]],
     gamma = gamma,
+    scale = hyperparameters[["scale"]],
     class.weights = class_weights,
     probability = TRUE
   )

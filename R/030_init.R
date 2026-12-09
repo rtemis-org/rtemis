@@ -486,9 +486,10 @@ explain_super <- new_generic(
 #' moved this case's prediction away from `E[f(x)]`, and that expectation is a
 #' property of the background data, and the model does not store the data it
 #' was trained on. Pass the training features, or a
-#' representative sample of them. The exceptions are the estimators that take
-#' their baseline from the model itself, such as the LightGBM family's; those
-#' ignore it, and everything else aborts without it.
+#' representative sample of them. The exception is TreeSHAP, for CART and the
+#' LightGBM family, which takes its baseline from the training coverage stored
+#' in the trees: it aborts when a background is passed, and every other
+#' estimator aborts without one.
 #'
 #' Two explanations of one model against different backgrounds are not
 #' comparable. The result carries a fingerprint of the background it used.
@@ -1462,13 +1463,20 @@ get_hyperparams_need_tuning <- new_generic("get_hyperparams_need_tuning", "x")
 #' * Rows that become identical once that is done are collapsed, so a
 #'   combination is never fit, scored, and ranked twice.
 #'
+#' An unset hyperparameter that the backend selects in each fit, such as the
+#' `lambda` of `setup_GLMNET()` or the `nrounds` of `setup_LightGBM()`, holds
+#' `NA` of its declared type, and the logical column `.pending_<name>` is
+#' `TRUE` in its rows. The search replaces those values with the aggregate of
+#' the values selected in the fits of each row.
+#'
 #' `tune_GridSearch()` fits exactly these rows, so what this prints is what will
 #' run.
 #'
 #' @param x `Hyperparameters` object.
 #'
 #' @return data.frame with one row per combination and one column per searched
-#'   hyperparameter, or NULL if nothing needs tuning.
+#'   hyperparameter, plus one `.pending_<name>` column per hyperparameter left
+#'   to the backend, or NULL if nothing needs tuning.
 #'
 #' @author EDG
 #' @export

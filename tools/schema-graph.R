@@ -4,21 +4,38 @@
 
 suppressMessages(devtools::load_all(quiet = TRUE))
 args <- commandArgs(trailingOnly = TRUE)
-stopifnot(length(args) == 2L)
+stopifnot(length(args) %in% c(2L, 3L))
 artifact_dir <- args[[1L]]
 report_file <- args[[2L]]
-paths <- list.files(
-  artifact_dir,
-  pattern = "^(schema|record)\\.json$",
-  recursive = TRUE
-)
-documents <- lapply(file.path(artifact_dir, paths), function(path) {
-  jsonlite::fromJSON(path, simplifyVector = FALSE)
-})
-ids <- vapply(documents, `[[`, character(1L), "$id")
-stopifnot(!anyDuplicated(ids))
-names(documents) <- ids
-keys <- stats::setNames(paste0("s", seq_along(ids)), ids)
+# Optional directory of published documents, such as a checkout of the schema
+# repository. It supplies the documents of other implementations that a
+# generated schema references through a schema choice, and only those.
+published_dir <- if (length(args) == 3L && nzchar(args[[3L]])) args[[3L]]
+
+
+# %% read_documents ----
+#' Read every schema and record document under a directory
+#' @param dir Character: Directory to search.
+#' @return Named list of documents, keyed by `$id`.
+#' @keywords internal
+#' @noRd
+read_documents <- function(dir) {
+  paths <- list.files(
+    dir,
+    pattern = "^(schema|record)\\.json$",
+    recursive = TRUE,
+    full.names = TRUE
+  )
+  docs <- lapply(paths, function(path) {
+    jsonlite::fromJSON(path, simplifyVector = FALSE)
+  })
+  doc_ids <- vapply(docs, `[[`, character(1L), "$id")
+  stopifnot(!anyDuplicated(doc_ids))
+  stats::setNames(docs, doc_ids)
+}
+
+documents <- read_documents(artifact_dir)
+generated_ids <- names(documents)
 
 
 # %% collect_refs ----
@@ -125,8 +142,36 @@ validator_for <- function(id) {
 }
 
 
+# %% Published documents ----
+# A reference outside the generated corpus resolves to a published document of
+# the same identity, and the closure of each added document is added in turn.
+published <- if (is.null(published_dir)) {
+  list()
+} else {
+  read_documents(published_dir)
+}
+pending <- generated_ids
+while (length(pending)) {
+  targets <- unique(unlist(
+    lapply(pending, function(id) {
+      vapply(
+        collect_refs(documents[[id]]),
+        reference_id,
+        character(1L),
+        owner = id
+      )
+    }),
+    use.names = FALSE
+  ))
+  pending <- intersect(setdiff(targets, names(documents)), names(published))
+  documents[pending] <- published[pending]
+}
+ids <- names(documents)
+keys <- stats::setNames(paste0("s", seq_along(ids)), ids)
+
+
 # %% Graph audit ----
-generated_documents <- length(ids)
+generated_documents <- length(generated_ids)
 edges <- lapply(ids, function(id) {
   refs <- collect_refs(documents[[id]])
   lapply(refs, function(ref) {
@@ -142,8 +187,10 @@ for (id in ids) {
   rm(validator)
 }
 cat(
-  length(ids),
-  "generated schemas compile;",
+  generated_documents,
+  "generated and",
+  length(ids) - generated_documents,
+  "published schemas compile;",
   length(edges),
   "references resolve.\n"
 )
@@ -418,6 +465,43 @@ mutant[["nstart"]] <- 5L
 cases[["pcoa_nstart_undeclared"]] <- check_document(
   "pcoa_nstart_undeclared",
   "decomposition/r/v1/schema.json",
+  mutant,
+  FALSE
+)
+# GLMNET lambda is one value or a search over values; an array of values is
+# neither.
+glmnet_wire <- S7_to_list(setup_GLMNET(lambda = 0.1))
+cases[["glmnet_lambda_value"]] <- check_document(
+  "glmnet_lambda_value",
+  "hyperparameters/r/glmnet/v1/schema.json",
+  glmnet_wire
+)
+cases[["glmnet_lambda_search"]] <- check_document(
+  "glmnet_lambda_search",
+  "hyperparameters/r/glmnet/v1/schema.json",
+  S7_to_list(setup_GLMNET(lambda = tune_over(0.01, 0.1)))
+)
+mutant <- glmnet_wire
+mutant[["lambda"]] <- list(0.1, 0.01)
+cases[["glmnet_lambda_array"]] <- check_document(
+  "glmnet_lambda_array",
+  "hyperparameters/r/glmnet/v1/schema.json",
+  mutant,
+  FALSE
+)
+mutant <- S7_to_list(setup_KMeans(k = 3L))
+mutant[["nstart"]] <- 0L
+cases[["kmeans_nstart_zero"]] <- check_document(
+  "kmeans_nstart_zero",
+  "clustering/r/kmeans/v1/schema.json",
+  mutant,
+  FALSE
+)
+mutant <- S7_to_list(setup_LinearSVM())
+mutant[["scale"]] <- "yes"
+cases[["linearsvm_scale_string"]] <- check_document(
+  "linearsvm_scale_string",
+  "hyperparameters/r/linearsvm/v1/schema.json",
   mutant,
   FALSE
 )

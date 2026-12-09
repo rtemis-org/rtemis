@@ -82,6 +82,75 @@ prepare_lgb_data <- function(
   )
 } # /rtemis::prepare_lgb_data
 
+
+# %% lightgbm_fit ----
+#' Train a LightGBM booster that predicts with the iterations rtemis selects
+#'
+#' Shared training call for LightGBM, LightRF, and LightCART. The training
+#' set is always evaluated, and the validation set too when one is given, so
+#' the learning curve is recorded either way.
+#'
+#' A fit given a validation set and a positive `early_stopping_rounds`, as a
+#' tuning fit that selects `nrounds` is, selects its iteration on the
+#' validation set and predicts at that `best_iter`: the iteration where early
+#' stopping ends training, or, under "dart" boosting, which LightGBM does not
+#' stop early, the iteration that optimizes the validation metric. Every other
+#' fit trains exactly `nrounds` iterations and predicts with all of them.
+#' `lgb.train()` (lightgbm 4.7.0) records `best_iter` from the validation
+#' metric even without early stopping, and `predict()` uses `best_iter` when
+#' `num_iteration` is unset, so this function sets `best_iter` to the last
+#' iteration in that case.
+#'
+#' @param params Named list: LightGBM parameters.
+#' @param data `lgb.Dataset`: Training set.
+#' @param nrounds Integer: Number of boosting iterations, the maximum when
+#'   early stopping runs.
+#' @param dat_validation Optional `lgb.Dataset`: Validation set.
+#' @param early_stopping_rounds Optional Integer: Iterations without
+#'   improvement on the validation set that stop training. NULL or a value
+#'   below 1 trains `nrounds` iterations.
+#' @param verbosity Integer: Verbosity level. LightGBM prints warnings at
+#'   verbosity 2 and above.
+#'
+#' @return `lgb.Booster`.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+lightgbm_fit <- function(
+  params,
+  data,
+  nrounds,
+  dat_validation = NULL,
+  early_stopping_rounds = NULL,
+  verbosity = 1L
+) {
+  select_iteration <- !is.null(dat_validation) &&
+    !is.null(early_stopping_rounds) &&
+    early_stopping_rounds >= 1L
+  # `lgb.train()` warns and trains every round when given
+  # `early_stopping_rounds` under "dart" boosting.
+  early_stopping <- select_iteration &&
+    !identical(params[["boosting"]], "dart")
+  model <- lightgbm::lgb.train(
+    params = params,
+    data = data,
+    nrounds = nrounds,
+    valids = if (is.null(dat_validation)) {
+      list(training = data)
+    } else {
+      list(training = data, validation = dat_validation)
+    },
+    early_stopping_rounds = if (early_stopping) early_stopping_rounds,
+    verbose = verbosity - 2L
+  )
+  check_inherits(model, "lgb.Booster")
+  if (!select_iteration) {
+    model[["best_iter"]] <- model[["current_iter"]]()
+  }
+  model
+} # /rtemis::lightgbm_fit
+
 #' Get LightGBM Booster Trees
 #'
 #' @return A list of trees

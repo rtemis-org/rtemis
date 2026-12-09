@@ -579,10 +579,10 @@ method(get_tuned_status, Hyperparameters) <- function(x) {
 # %% .update_hyperparameters ----
 #' Set hyperparameter values on a Hyperparameters object
 #'
-#' Shared engine for the `update()` methods. The literal string "null" is the
-#' grid sentinel produced by `expand_grid()` for NULL search entries, and NA the
-#' marker `gate_tuning_grid()` writes into a combination an `applies_when` gate
-#' excludes a hyperparameter from; both are set as NULL.
+#' Shared engine for the `update()` methods. A tuning-grid row holds NA for a
+#' hyperparameter it leaves unset: one an `applies_when` gate excludes, one left
+#' to the backend (`tune_on_null`), or one the member of a set does not set.
+#' Each is set as NULL.
 #'
 #' The values are applied as one transaction, so the class validator sees the
 #' finished object. A combination from a conditional grid passes through
@@ -615,7 +615,7 @@ method(get_tuned_status, Hyperparameters) <- function(x) {
       )
     }
     value <- hyperparameters[[hp]]
-    if (identical(value, "null") || (length(value) == 1L && is.na(value))) {
+    if (length(value) == 1L && is.na(value)) {
       value <- NULL
     }
     # Single-bracket assignment keeps a NULL as an element of the list, which
@@ -706,8 +706,7 @@ method(training_device, Hyperparameters) <- function(x, requested = NULL) {
 #' Get hyperparameters that need tuning.
 #'
 #' Tunable hyperparameters with more than one value (search values), plus any
-#' hyperparameter declared `tune_on_null` that is unset (as a NULL entry, which
-#' `expand_grid()` converts to its "null" sentinel).
+#' hyperparameter declared `tune_on_null` that is unset, as a NULL entry.
 #'
 #' @keywords internal
 #' @noRd
@@ -738,9 +737,9 @@ method(get_hyperparams_need_tuning, Hyperparameters) <- function(x) {
 #' single values is constant across the grid and `check_applies_when()` has
 #' already settled it at construction.
 #'
-#' NA is the marker, distinct from `expand_grid()`'s "null" sentinel: "null"
-#' means "determine by tuning", NA means "does not apply here", and NA keeps a
-#' numeric column numeric.
+#' NA keeps a numeric column numeric. A closed row also sets the hyperparameter's
+#' pending mask, where the grid has one, to FALSE: the backend selects nothing
+#' for a hyperparameter that does not apply.
 #'
 #' @param grid data.frame: The expanded cross product of the search values.
 #' @param object `Hyperparameters` object the grid was expanded from.
@@ -774,6 +773,10 @@ gate_tuning_grid <- function(grid, object) {
       closed <- closed | !(gate_values %in% gate[[gate_name]])
     }
     grid[[nm]][closed] <- NA
+    mask <- pending_column(nm)
+    if (mask %in% names(grid)) {
+      grid[[mask]][closed] <- FALSE
+    }
   }
   grid <- unique(grid)
   rownames(grid) <- NULL
@@ -794,15 +797,21 @@ method(tuning_grid, Hyperparameters) <- function(x) {
   # hyperparameter's back into a vector, the shape `expand.grid()` and the
   # grid readers take, and a vector-valued one's into a
   # list, so that one grid cell holds one whole value. The declaration decides
-  # which form applies.
+  # which form applies. A NULL entry is a `tune_on_null` hyperparameter the
+  # backend selects in each fit: its column holds NA of the declared type, and
+  # its pending mask marks the rows whose value the search collects.
   specs <- S7_class(x)@properties
+  pending <- names(grid_params)[vapply(grid_params, is.null, logical(1L))]
   grid_params <- stats::setNames(
     lapply(names(grid_params), function(nm) {
       value <- grid_params[[nm]]
+      fields <- get_spec_fields(specs[[nm]])
+      if (is.null(value)) {
+        return(typed_missing(fields[["type"]]))
+      }
       if (!is_candidates(value)) {
         return(value)
       }
-      fields <- get_spec_fields(specs[[nm]])
       if (!is.null(fields) && fields[["container"]] != "none") {
         value@candidates
       } else {
@@ -811,9 +820,77 @@ method(tuning_grid, Hyperparameters) <- function(x) {
     }),
     names(grid_params)
   )
-  # expand_grid converts a NULL search entry to its "null" sentinel.
-  gate_tuning_grid(expand_grid(grid_params, stringsAsFactors = FALSE), x)
+  grid <- expand.grid(grid_params, stringsAsFactors = FALSE)
+  for (nm in pending) {
+    grid[[pending_column(nm)]] <- TRUE
+  }
+  gate_tuning_grid(grid, x)
 } # /rtemis::tuning_grid.Hyperparameters
+
+
+# %% PENDING_COLUMN_PREFIX ----
+PENDING_COLUMN_PREFIX <- ".pending_"
+
+
+# %% pending_column ----
+#' Name of the pending mask of a hyperparameter in a tuning grid
+#'
+#' The logical column `.pending_<name>` is TRUE in the rows that leave the
+#' `tune_on_null` hyperparameter `name` to the backend, which selects it in
+#' each fit. `tune_GridSearch()` fills those rows with the aggregate of the
+#' selected values and drops the mask. The leading dot marks a bookkeeping
+#' column, as in `.variant`.
+#'
+#' @param name Character: Hyperparameter name.
+#'
+#' @return Character: Column name.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+pending_column <- function(name) {
+  paste0(PENDING_COLUMN_PREFIX, name)
+} # /rtemis::pending_column
+
+
+# %% is_pending_column ----
+#' Test column names for pending masks
+#'
+#' @param names Character: Column names.
+#'
+#' @return Logical, one element per name.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+is_pending_column <- function(names) {
+  startsWith(names, PENDING_COLUMN_PREFIX)
+} # /rtemis::is_pending_column
+
+
+# %% typed_missing ----
+#' Missing value of a declared scalar type
+#'
+#' @param type Character: Declared JSON type, `"integer"` or `"number"`.
+#'
+#' @return `NA_integer_` or `NA_real_`.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+typed_missing <- function(type) {
+  switch(
+    type,
+    integer = NA_integer_,
+    number = NA_real_,
+    rtemis.core::abort(
+      "A tune_on_null hyperparameter is an integer or a number, not '",
+      type,
+      "'.",
+      class = c("rtemis_type_error", "rtemis_input_error")
+    )
+  )
+} # /rtemis::typed_missing
 
 
 # %% grid_row_values ----
@@ -2591,7 +2668,7 @@ GLMNETHyperparameters <- schema_class(
       NULL,
       min = 0,
       nullable = TRUE,
-      vector = TRUE,
+      tunable = TRUE,
       tune_on_null = TRUE,
       description = "Regularization strength. Unset lets the backend's internal cross-validation determine it during tuning."
     ),
@@ -2611,7 +2688,7 @@ GLMNETHyperparameters <- schema_class(
       description = "Include intercept."
     ),
     ifw = prop_boolean(
-      TRUE,
+      FALSE,
       tunable = TRUE,
       description = "Inverse Frequency Weighting in classification."
     ),
@@ -2649,7 +2726,7 @@ GLMNETHyperparameters <- schema_class(
 #' @param family Optional Character \{"gaussian", "binomial", "poisson", "multinomial", "cox", "mgaussian"\}: Family. NULL = set from outcome type.
 #' @param which_lambda_cv Character \{"lambda.1se", "lambda.min"\}: Which lambda to use for prediction.
 #' @param nlambda Integer [1, Inf): Number of lambda values.
-#' @param lambda Optional Numeric [0, Inf) vector: Lambda values. NULL = determined by cv.glmnet during tuning.
+#' @param lambda (Tunable) Optional Numeric [0, Inf): Regularization strength. NULL = determined by cv.glmnet during tuning.
 #' @param penalty_factor Optional Numeric [0, Inf) vector: Penalty factor for each design-matrix column (factors expanded to indicator columns). NULL uses 1 for every column.
 #' @param standardize Logical: If TRUE, standardize features.
 #' @param intercept Logical: If TRUE, include intercept.
@@ -2673,7 +2750,7 @@ setup_GLMNET <- function(
   penalty_factor = NULL,
   standardize = TRUE,
   intercept = TRUE,
-  ifw = TRUE
+  ifw = FALSE
 ) {
   apply_setup_defaults(GLMNETHyperparameters)
   nlambda <- clean_posint(nlambda)
@@ -4670,12 +4747,12 @@ LightGBMHyperparameters <- schema_class(
         NULL,
         min = 1L,
         nullable = TRUE,
-        description = "Use this many boosting rounds; disables the search for nrounds. Unset selects nrounds during tuning from the best iteration each tuning fit reports, up to max_nrounds: the fits stop early on their validation cases except under dart boosting, and a fit that reports no best iteration counts as 100 rounds."
+        description = "Train exactly this many boosting rounds, without early stopping; disables the search for nrounds. Unset selects nrounds during tuning, up to max_nrounds, from the best iteration on the validation cases of each tuning fit: where early stopping ends the fit, or, under dart boosting, which does not stop early, at the iteration that optimizes the validation metric."
       ),
       early_stopping_rounds = prop_integer(
         10L,
         min = 1L,
-        description = "Number of rounds without improvement to stop training."
+        description = "Number of rounds without improvement on the validation cases that stops a tuning fit selecting nrounds. A fit with nrounds set trains every round."
       ),
       num_leaves = prop_integer(
         8L,
@@ -4843,8 +4920,8 @@ method(update, LightGBMHyperparameters) <- function(
 #' `force_nrounds` is set.
 #'
 #' @param max_nrounds Integer [1, Inf): Maximum number of boosting rounds.
-#' @param force_nrounds Optional Integer [1, Inf): Use this many boosting rounds. Disables search for nrounds. NULL selects `nrounds` during tuning from the best iteration each tuning fit reports, up to `max_nrounds`: the fits stop early on their validation cases except under "dart" boosting, and a fit that reports no best iteration counts as 100 rounds.
-#' @param early_stopping_rounds Integer [1, Inf): Number of rounds without improvement to stop training.
+#' @param force_nrounds Optional Integer [1, Inf): Train exactly this many boosting rounds, without early stopping, also when `dat_validation` is passed to [train()]. Disables search for nrounds. NULL selects `nrounds` during tuning, up to `max_nrounds`, from the `best_iter` of each tuning fit on its validation cases: where early stopping ends the fit, or, under "dart" boosting, which does not stop early, at the iteration that optimizes the validation metric.
+#' @param early_stopping_rounds Integer [1, Inf): Number of rounds without improvement on the validation cases that stops a tuning fit selecting `nrounds`. A fit with `nrounds` set, from `force_nrounds` or from tuning, trains every round.
 #' @param num_leaves (Tunable) Integer [1, Inf): Maximum number of leaves in one tree.
 #' @param max_depth (Tunable) Integer: Maximum depth of trees. -1 = no limit.
 #' @param learning_rate (Tunable) Numeric (0, 1]: Learning rate.
@@ -5320,7 +5397,7 @@ LightRuleFitHyperparameters <- schema_class(
         NULL,
         min = 0,
         nullable = TRUE,
-        vector = TRUE,
+        tunable = TRUE,
         description = "Regularization strength (GLMNET step). Unset lets the backend's internal cross-validation determine it."
       ),
       ifw_glmnet = prop_boolean(
@@ -5532,7 +5609,7 @@ LightRuleFitHyperparameters <- schema_class(
 #' @param ifw_lightgbm (Tunable) Logical: If TRUE, use Inverse Frequency Weighting in the LightGBM
 #' step.
 #' @param alpha_glmnet (Tunable) Numeric \[0, 1\]: Alpha for GLMNET.
-#' @param lambda_glmnet Optional Numeric [0, Inf) vector: Lambda for GLMNET. NULL = determined by cv.glmnet.
+#' @param lambda_glmnet (Tunable) Optional Numeric [0, Inf): Lambda for GLMNET. NULL = determined by cv.glmnet.
 #' @param ifw_glmnet (Tunable) Logical: If TRUE, use Inverse Frequency Weighting in the GLMNET step.
 #' @param ifw Logical: If TRUE, use Inverse Frequency Weighting in classification. This applies IFW
 #' to both LightGBM and GLMNET; cannot be combined with `ifw_lightgbm` or `ifw_glmnet`.
@@ -5782,6 +5859,10 @@ LinearSVMHyperparameters <- schema_class(
       tunable = TRUE,
       description = "Cost of constraints violation."
     ),
+    scale = prop_boolean(
+      TRUE,
+      description = "Standardize each feature, and the outcome of a regression, to zero mean and unit variance inside the fit."
+    ),
     ifw = prop_boolean(
       FALSE,
       tunable = TRUE,
@@ -5804,6 +5885,9 @@ LinearSVMHyperparameters <- schema_class(
 #' Get more information from [e1071::svm].
 #'
 #' @param cost (Tunable) Numeric (0, Inf): Cost of constraints violation.
+#' @param scale Logical: If TRUE, standardize each feature, and the outcome of
+#' a regression, to zero mean and unit variance inside the fit. The fitted
+#' model's coefficients and support vectors are on the standardized scale.
 #' @param ifw (Tunable) Logical: If TRUE, use Inverse Frequency Weighting in classification.
 #'
 #' @return LinearSVMHyperparameters object.
@@ -5815,11 +5899,13 @@ LinearSVMHyperparameters <- schema_class(
 #' linear_svm_hyperparams
 setup_LinearSVM <- function(
   cost = 1,
+  scale = TRUE,
   ifw = FALSE
 ) {
   apply_setup_defaults(LinearSVMHyperparameters)
   LinearSVMHyperparameters(
     cost = cost,
+    scale = scale,
     ifw = ifw
   )
 } # /setup_LinearSVM
@@ -5856,6 +5942,10 @@ RadialSVMHyperparameters <- schema_class(
       tunable = TRUE,
       description = "Kernel coefficient."
     ),
+    scale = prop_boolean(
+      TRUE,
+      description = "Standardize each feature, and the outcome of a regression, to zero mean and unit variance inside the fit."
+    ),
     ifw = prop_boolean(
       FALSE,
       tunable = TRUE,
@@ -5879,6 +5969,9 @@ RadialSVMHyperparameters <- schema_class(
 #'
 #' @param cost (Tunable) Numeric (0, Inf): Cost of constraints violation.
 #' @param gamma (Tunable) Numeric (0, Inf): Kernel coefficient.
+#' @param scale Logical: If TRUE, standardize each feature, and the outcome of
+#' a regression, to zero mean and unit variance inside the fit. The fitted
+#' model's coefficients and support vectors are on the standardized scale.
 #' @param ifw (Tunable) Logical: If TRUE, use Inverse Frequency Weighting in classification.
 #'
 #' @return RadialSVMHyperparameters object.
@@ -5891,12 +5984,14 @@ RadialSVMHyperparameters <- schema_class(
 setup_RadialSVM <- function(
   cost = 1,
   gamma = 0.01,
+  scale = TRUE,
   ifw = FALSE
 ) {
   apply_setup_defaults(RadialSVMHyperparameters)
   RadialSVMHyperparameters(
     cost = cost,
     gamma = gamma,
+    scale = scale,
     ifw = ifw
   )
 } # /setup_RadialSVM

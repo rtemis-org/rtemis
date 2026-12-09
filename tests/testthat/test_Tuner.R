@@ -312,3 +312,129 @@ test_that("an unset maximize follows the metric's direction", {
     )
   }
 })
+
+
+# %% Values the backend selects ----
+tuner_regression_data <- function() {
+  set.seed(2026)
+  n <- 150L
+  dat <- data.frame(a = rnorm(n), b = rnorm(n), c = rnorm(n))
+  dat[["y"]] <- dat[["a"]] - 0.5 * dat[["b"]] + rnorm(n, sd = 0.5)
+  dat
+}
+
+tuner_kfold3 <- function() {
+  setup_GridSearch(resampler_config = setup_KFold(n_resamples = 3L))
+}
+
+test_that("a fixed lambda stays fixed while alpha is tuned", {
+  mod <- expect_no_warning(train(
+    tuner_regression_data(),
+    hyperparameters = setup_GLMNET(alpha = tune_over(0, 1), lambda = 0.1),
+    tuner_config = tuner_kfold3(),
+    execution_config = setup_SerialExecution(),
+    verbosity = 0L
+  ))
+  expect_identical(mod@hyperparameters[["lambda"]], 0.1)
+  expect_s3_class(mod@model, "glmnet")
+  expect_identical(mod@model[["lambda"]], 0.1)
+  grid <- mod@tuner@tuning_results[["param_grid"]]
+  expect_false(any(startsWith(names(grid), ".pending_")))
+  expect_false("lambda" %in% names(grid))
+})
+
+test_that("an unset lambda takes the aggregate of the cross-validated values", {
+  mod <- train(
+    tuner_regression_data(),
+    hyperparameters = setup_GLMNET(alpha = tune_over(0, 1)),
+    tuner_config = tuner_kfold3(),
+    execution_config = setup_SerialExecution(),
+    verbosity = 0L
+  )
+  grid <- mod@tuner@tuning_results[["param_grid"]]
+  expect_type(grid[["lambda"]], "double")
+  expect_false(anyNA(grid[["lambda"]]))
+  expect_false(".pending_lambda" %in% names(grid))
+  best <- grid[["alpha"]] == mod@hyperparameters[["alpha"]]
+  expect_equal(mod@hyperparameters[["lambda"]], grid[["lambda"]][best])
+})
+
+test_that("a set keeps each member's lambda: fixed, or selected by its fits", {
+  mod <- train(
+    tuner_regression_data(),
+    hyperparameters = list(
+      free = setup_GLMNET(alpha = tune_over(0, 1)),
+      fixed = setup_GLMNET(alpha = tune_over(0, 1), lambda = 0.1)
+    ),
+    tuner_config = tuner_kfold3(),
+    execution_config = setup_SerialExecution(),
+    verbosity = 0L
+  )
+  grid <- mod@tuner@tuning_results[["param_grid"]]
+  expect_identical(grid[["lambda"]][grid[[".variant"]] == "fixed"], c(0.1, 0.1))
+  free <- grid[["lambda"]][grid[[".variant"]] == "free"]
+  expect_false(anyNA(free))
+  expect_false(any(free == 0.1))
+})
+
+test_that("a scalar lambda is a value, and a search over lambda is a grid", {
+  expect_error(setup_GLMNET(lambda = c(0.1, 0.01)), "takes one")
+  grid <- tuning_grid(setup_GLMNET(lambda = tune_over(0.01, 0.1)))
+  expect_identical(grid[["lambda"]], c(0.01, 0.1))
+  expect_false(".pending_lambda" %in% names(grid))
+})
+
+test_that("force_nrounds holds while other LightGBM hyperparameters are tuned", {
+  mod <- train(
+    tuner_regression_data(),
+    hyperparameters = setup_LightGBM(
+      learning_rate = tune_over(0.05, 0.2),
+      force_nrounds = 30L
+    ),
+    tuner_config = tuner_kfold3(),
+    execution_config = setup_SerialExecution(),
+    verbosity = 0L
+  )
+  expect_identical(mod@hyperparameters[["nrounds"]], 30L)
+  expect_identical(as.integer(mod@model[["current_iter"]]()), 30L)
+  expect_false("nrounds" %in% names(mod@tuner@tuning_results[["param_grid"]]))
+})
+
+test_that("a LightGBM set keeps a forced member's nrounds", {
+  mod <- train(
+    tuner_regression_data(),
+    hyperparameters = list(
+      searched = setup_LightGBM(learning_rate = tune_over(0.05, 0.2)),
+      forced = setup_LightGBM(force_nrounds = 20L)
+    ),
+    tuner_config = tuner_kfold3(),
+    execution_config = setup_SerialExecution(),
+    verbosity = 0L
+  )
+  grid <- mod@tuner@tuning_results[["param_grid"]]
+  expect_identical(grid[["nrounds"]][grid[[".variant"]] == "forced"], 20L)
+  expect_type(grid[["nrounds"]], "integer")
+  expect_false(anyNA(grid[["nrounds"]]))
+})
+
+test_that("dart boosting selects nrounds on the validation metric", {
+  # LightGBM does not stop "dart" early; each tuning fit trains `max_nrounds`
+  # and reports the iteration that optimizes the validation metric.
+  expect_no_warning(
+    mod <- train(
+      tuner_regression_data(),
+      hyperparameters = setup_LightGBM(boosting = "dart", max_nrounds = 40L),
+      tuner_config = tuner_kfold3(),
+      execution_config = setup_SerialExecution(),
+      verbosity = 0L
+    )
+  )
+  grid <- mod@tuner@tuning_results[["param_grid"]]
+  expect_type(grid[["nrounds"]], "integer")
+  expect_true(all(grid[["nrounds"]] >= 1L & grid[["nrounds"]] <= 40L))
+  expect_identical(mod@hyperparameters[["nrounds"]], grid[["nrounds"]][[1L]])
+  expect_identical(
+    as.integer(mod@model[["current_iter"]]()),
+    mod@hyperparameters[["nrounds"]]
+  )
+})

@@ -202,6 +202,26 @@ method(print, ClusteringConfig) <- function(
 } # /rtemis::print.ClusteringConfig
 
 
+# %% kcca_nstart_prop ----
+#' The number of random starts of a flexclust centroid fit
+#'
+#' Shared by KMeans, HardCL, and NeuralGas, which `flexclust::cclust()` fits
+#' from random initial centers.
+#'
+#' @return S7 property.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+kcca_nstart_prop <- function() {
+  prop_integer(
+    10L,
+    min = 1L,
+    description = "Number of fits from random initial centers. The fit with the smallest sum of distances from each case to its cluster center is kept."
+  )
+} # /rtemis::kcca_nstart_prop
+
+
 # %% KMeansConfig ----
 #' @title KMeansConfig
 #'
@@ -221,7 +241,8 @@ KMeansConfig <- schema_class(
       "euclidean",
       enum = c("euclidean", "manhattan"),
       description = "Distance measure."
-    )
+    ),
+    nstart = kcca_nstart_prop()
   ),
   publication = SchemaPublication(
     role = "leaf",
@@ -236,7 +257,9 @@ KMeansConfig <- schema_class(
 #'
 #' @param k Integer [1, Inf): Number of clusters.
 #' @param dist Character \{"euclidean", "manhattan"\}: Distance measure to use.
-#'
+#' @param nstart Integer [1, Inf): Number of fits from random initial centers.
+#'   The fit with the smallest sum of distances from each case to its cluster
+#'   center is kept.
 #' @param features Optional Character vector: Names of at least 2 distinct
 #'   feature columns to cluster on. `NULL` clusters on all numeric features.
 #' @return KMeansConfig object.
@@ -246,10 +269,16 @@ KMeansConfig <- schema_class(
 #' @examples
 #' kmeans_config <- setup_KMeans(k = 4L, dist = "euclidean")
 #' kmeans_config
-setup_KMeans <- function(k = 3L, dist = "euclidean", features = NULL) {
+setup_KMeans <- function(
+  k = 3L,
+  dist = "euclidean",
+  nstart = 10L,
+  features = NULL
+) {
   apply_setup_defaults(KMeansConfig)
   k <- clean_posint(k)
-  KMeansConfig(k = k, dist = dist, features = features)
+  nstart <- clean_posint(nstart)
+  KMeansConfig(k = k, dist = dist, nstart = nstart, features = features)
 } # /rtemis::setup_KMeans
 
 
@@ -272,7 +301,8 @@ HardCLConfig <- schema_class(
       "euclidean",
       enum = c("euclidean", "manhattan"),
       description = "Distance measure."
-    )
+    ),
+    nstart = kcca_nstart_prop()
   ),
   publication = SchemaPublication(
     role = "leaf",
@@ -287,7 +317,9 @@ HardCLConfig <- schema_class(
 #'
 #' @param k Integer [1, Inf): Number of clusters.
 #' @param dist Character \{"euclidean", "manhattan"\}: Distance measure to use.
-#'
+#' @param nstart Integer [1, Inf): Number of fits from random initial centers.
+#'   The fit with the smallest sum of distances from each case to its cluster
+#'   center is kept.
 #' @param features Optional Character vector: Names of at least 2 distinct
 #'   feature columns to cluster on. `NULL` clusters on all numeric features.
 #' @return HardCLConfig object.
@@ -297,10 +329,16 @@ HardCLConfig <- schema_class(
 #' @examples
 #' hardcl_config <- setup_HardCL(k = 4L, dist = "euclidean")
 #' hardcl_config
-setup_HardCL <- function(k = 3L, dist = "euclidean", features = NULL) {
+setup_HardCL <- function(
+  k = 3L,
+  dist = "euclidean",
+  nstart = 10L,
+  features = NULL
+) {
   apply_setup_defaults(HardCLConfig)
   k <- clean_posint(k)
-  HardCLConfig(k = k, dist = dist, features = features)
+  nstart <- clean_posint(nstart)
+  HardCLConfig(k = k, dist = dist, nstart = nstart, features = features)
 } # /rtemis::setup_HardCL
 
 
@@ -323,7 +361,8 @@ NeuralGasConfig <- schema_class(
       "euclidean",
       enum = c("euclidean", "manhattan"),
       description = "Distance measure."
-    )
+    ),
+    nstart = kcca_nstart_prop()
   ),
   publication = SchemaPublication(
     role = "leaf",
@@ -338,7 +377,9 @@ NeuralGasConfig <- schema_class(
 #'
 #' @param k Integer [1, Inf): Number of clusters.
 #' @param dist Character \{"euclidean", "manhattan"\}: Distance measure to use.
-#'
+#' @param nstart Integer [1, Inf): Number of fits from random initial centers.
+#'   The fit with the smallest sum of distances from each case to its cluster
+#'   center is kept.
 #' @param features Optional Character vector: Names of at least 2 distinct
 #'   feature columns to cluster on. `NULL` clusters on all numeric features.
 #' @return NeuralGasConfig object.
@@ -348,10 +389,16 @@ NeuralGasConfig <- schema_class(
 #' @examples
 #' neuralgas_config <- setup_NeuralGas(k = 4L, dist = "euclidean")
 #' neuralgas_config
-setup_NeuralGas <- function(k = 3L, dist = "euclidean", features = NULL) {
+setup_NeuralGas <- function(
+  k = 3L,
+  dist = "euclidean",
+  nstart = 10L,
+  features = NULL
+) {
   apply_setup_defaults(NeuralGasConfig)
   k <- clean_posint(k)
-  NeuralGasConfig(k = k, dist = dist, features = features)
+  nstart <- clean_posint(nstart)
+  NeuralGasConfig(k = k, dist = dist, nstart = nstart, features = features)
 } # /rtemis::setup_NeuralGas
 
 

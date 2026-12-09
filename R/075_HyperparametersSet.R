@@ -316,12 +316,14 @@ method(needs_tuning, HyperparametersSet) <- function(x) {
 #' every column means the same thing in every row.
 #'
 #' NA is the fill for a member holding the hyperparameter unset, because
-#' `.update_hyperparameters()` already reads NA back as NULL. That is the same
+#' `.update_hyperparameters()` reads NA back as NULL. That is the same
 #' convention `gate_tuning_grid()` uses for a hyperparameter its gate excluded,
 #' and the two do not conflict: both mean "this configuration does not set it".
+#' A pending mask is FALSE: the member leaves nothing to its backend in a
+#' column its own grid does not hold.
 #'
 #' @param member `Hyperparameters` object.
-#' @param name Character: The hyperparameter.
+#' @param name Character: The hyperparameter, or a pending mask column.
 #' @param n Integer: Rows to fill.
 #'
 #' @return A column of length `n`.
@@ -330,6 +332,9 @@ method(needs_tuning, HyperparametersSet) <- function(x) {
 #' @keywords internal
 #' @noRd
 member_grid_fill <- function(member, name, n) {
+  if (is_pending_column(name)) {
+    return(rep(FALSE, n))
+  }
   value <- prop(member, name)
   if (is.null(value)) {
     return(rep(NA, n))
@@ -438,10 +443,9 @@ grid_variant <- function(grid, index) {
 # %% grid_hyperparameter_columns ----
 #' The columns of a grid that are hyperparameters
 #'
-#' Everything but the bookkeeping columns. Selected by **name**, not by
-#' position: the grid is prefixed with `resample_id` or `param_combo_id`
-#' depending on which copy is being read, and `.variant` may or may not be
-#' present, so positional indexing would have to know all three.
+#' Everything but the bookkeeping columns: `resample_id`, `param_combo_id`,
+#' `.variant`, and the pending masks. Selected by name, because which of them a
+#' grid holds depends on the copy being read.
 #'
 #' @param grid data.frame: A tuning grid.
 #'
@@ -451,10 +455,11 @@ grid_variant <- function(grid, index) {
 #' @keywords internal
 #' @noRd
 grid_hyperparameter_columns <- function(grid) {
-  setdiff(
+  columns <- setdiff(
     names(grid),
     c(VARIANT_COLUMN, "resample_id", "param_combo_id")
   )
+  columns[!is_pending_column(columns)]
 } # /rtemis::grid_hyperparameter_columns
 
 
