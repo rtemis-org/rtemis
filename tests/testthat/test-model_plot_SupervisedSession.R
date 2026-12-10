@@ -1,6 +1,9 @@
-# test-plot_SupervisedSession.R
-# Tests for the plot method on rtemis SupervisedSession. Skipped when rtemis is
-# not installed (the class lives in rtemis and is referenced via getFromNamespace).
+# test-model_plot_SupervisedSession.R
+# ::rtemis::
+# 2026- EDG rtemis.org
+
+# Tests for the plot method on SupervisedSession. `drawn_option()` builds the
+# ECharts option of the drawing in Node.js, as the widget does in the browser.
 
 # Build a small SupervisedSession with a known tree and mixed statuses.
 make_session <- function() {
@@ -36,12 +39,13 @@ test_that("plot.SupervisedSession returns an htmlwidget", {
 
 
 test_that("plot.SupervisedSession makes one category row per node in DFS order", {
-  w <- plot(make_session())
-  rows <- unlist(w[["x"]][["option"]][["yAxis"]][["data"]])
+  option <- drawn_option(plot(make_session()))
+  rows <- unlist(option[["yAxis"]][["data"]])
   expect_length(rows, 6L)
   # Depth-first: train, tune, its two grid cells, then train_algo, predict.
   expect_match(rows[[1]], "train CART Classification")
-  expect_match(rows[[2]], "^\\s+tune$")
+  # The builder writes the indentation as no-break spaces.
+  expect_identical(rows[[2]], "\u00a0\u00a0tune")
   expect_match(rows[[3]], "grid_cell #1")
   expect_match(rows[[4]], "grid_cell #2")
   expect_match(rows[[5]], "train_alg CART")
@@ -50,9 +54,9 @@ test_that("plot.SupervisedSession makes one category row per node in DFS order",
 
 
 test_that("plot.SupervisedSession groups series by event kind", {
-  w <- plot(make_session())
+  option <- drawn_option(plot(make_session()))
   series_names <- vapply(
-    w[["x"]][["option"]][["series"]],
+    option[["series"]],
     function(s) s[["name"]] %||% "",
     character(1L)
   )
@@ -65,13 +69,11 @@ test_that("plot.SupervisedSession groups series by event kind", {
 
 
 test_that("plot.SupervisedSession outlines failed bars via the border flag", {
-  w <- plot(make_session())
+  option <- drawn_option(plot(make_session()))
   gc <- Filter(
     function(s) identical(s[["name"]], "grid_cell"),
-    w[["x"]][["option"]][["series"]]
-  )[[
-    1
-  ]]
+    option[["series"]]
+  )[[1L]]
   # The error grid_cell (#2) carries a truthy 4th value; the ok one does not.
   flags <- vapply(
     gc[["data"]],
@@ -84,11 +86,11 @@ test_that("plot.SupervisedSession outlines failed bars via the border flag", {
 
 
 test_that("plot.SupervisedSession positions bars by elapsed milliseconds", {
-  w <- plot(make_session())
+  option <- drawn_option(plot(make_session()))
   # Collect [row, start, end] (first 3 dims; failed bars carry a 4th flag).
   vals <- do.call(
     rbind,
-    lapply(w[["x"]][["option"]][["series"]], function(s) {
+    lapply(option[["series"]], function(s) {
       do.call(rbind, lapply(s[["data"]], function(d) unlist(d[["value"]])[1:3]))
     })
   )

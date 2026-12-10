@@ -3,7 +3,7 @@
 - The nodes of a `SupervisedSession` take the status `"running"`, `"completed"`, `"failed"`, or `"aborted"`, the vocabulary of R8 and rtemis.core, and `session_timeline()` marks a failed or aborted node in the column `incomplete`.
 - A record's provenance states `status`, `"completed"`, `"failed"`, or `"aborted"`, in place of `outcome`, and, for an aborted run, `cause`: `"request"`, `"interrupt"`, `"time_limit"`, or `"shutdown"`. `record()` takes `status` and `cause`.
 - The events that a session's nodes send to the message sink of 'rtemis.core' carry `phase`, `"start"` or `"end"`, and the node's `status`; `level` is the severity, `"error"` for a failed node.
-- rtemis requires 'rtemis.core' 0.5.0.
+- rtemis requires 'rtemis.core' 0.5.0 and 'rtemis.draw' 0.6.0.
 - `observed_predicted_table()` returns the observed and predicted values of a regression model with the least-squares line of each sample. The line and its R-squared come from every case; `max_points` bounds the points returned, as a random sample that keeps the extreme values.
 - `roc_table()` and `pr_table()` give `n_vertices`, the number of vertices of each curve before `max_points` is applied.
 - `setup_LightGBM(force_nrounds = )` trains exactly that number of rounds without early stopping, also with `dat_validation` and during tuning, and the model predicts with every round.

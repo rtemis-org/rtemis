@@ -33,16 +33,9 @@ linad_theme <- function(theme = NULL) {
     theme <- rtemis.draw::theme_light()
   }
   check_is_S7(theme, rtemis.draw::Theme)
-  if (is.null(theme@background_color) || is.null(theme@text_style@color)) {
-    rtemis.core::abort(
-      "`theme` must set `background_color` and a text color; ",
-      "use rtemis.draw::theme_light() or rtemis.draw::theme_dark().",
-      class = c("rtemis_value_error", "rtemis_input_error")
-    )
-  }
   list(
-    bg = css2hex(theme@background_color),
-    fg = css2hex(theme@text_style@color)
+    bg = css2hex(theme@bg_color),
+    fg = css2hex(theme@fg_color)
   )
 } # /rtemis::linad_theme
 
@@ -418,18 +411,16 @@ linad_term_marks <- function(model, shown) {
 #' than any slope and would compress every other coefficient into the middle of
 #' the scale.
 #'
-#' This is the reference implementation for the LINAD tree plot, built on
-#' `visNetwork` because a tooltip carrying a real HTML table needs a backend
-#' whose tooltip is an HTML element. Plotly, which every other `draw_*` uses,
-#' renders hover labels as SVG and cannot express a table at all.
+#' The plot is a `visNetwork` widget, whose tooltips are HTML elements and can
+#' hold a table.
 #'
 #' @param x `Regression` or `Classification` object holding a LINAD model, or a
 #' fitted LINAD model itself.
 #' @param n_leaves Optional Integer: Draw the tree at this size. NULL draws the
 #' size selected at training.
 #' @param top Optional Integer: Show this many coefficients per node, largest in
-#' absolute value first. NULL shows every one, which on a wide model is neither
-#' readable nor quick to render.
+#' absolute value first. NULL shows every one; on a model with many features,
+#' the tables are long and slow to render.
 #' @param sort_coefs Logical: If TRUE, order each table by absolute coefficient.
 #' @param direction Character \{"UD", "DU", "LR", "RL"\}: Tree direction.
 #' @param node_width Integer: Largest node width in pixels. Labels wrap to stay
@@ -586,8 +577,8 @@ draw_linad <- function(
   coefficients <- model@coefficients[shown, -1L, drop = FALSE]
   labels <- colnames(coefficients)
   # Where each coefficient came from: pinned globally, or set by this node.
-  # A table of accumulated values alone cannot say which, and under an effect
-  # scope that distinction is the main thing a reader is looking for.
+  # A table of accumulated values alone does not show which, and an effect
+  # scope is read from that distinction.
   marks <- if (show_changes) {
     linad_term_marks(model, shown)
   } else {
@@ -610,8 +601,7 @@ draw_linad <- function(
     terms <- labels[index]
     if (!is.null(marks)) {
       # U+2261 for a coefficient identical in every leaf, U+0394 for one this
-      # node changed. Text, not color: color already carries the sign, and one
-      # channel cannot mean two things.
+      # node changed. The mark is text because color carries the sign.
       terms <- paste0(
         terms,
         ifelse(
