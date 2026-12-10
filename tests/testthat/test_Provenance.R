@@ -55,3 +55,24 @@ test_that("implementation identity is a portable typed component", {
     S7_to_list(python)
   )
 })
+
+test_that("provenance states how a run ended, and the cause of an abort", {
+  impl <- Implementation(
+    name = "rtemis",
+    version = "1.4.5",
+    language = "r",
+    language_version = "R 4.5.2"
+  )
+  ended <- function(...) Provenance(implementation = impl, ...)
+  completed <- S7_to_list(ended())
+  expect_identical(completed[["status"]], "completed")
+  expect_null(completed[["cause"]])
+  expect_identical(
+    ended(status = "aborted", cause = "interrupt")@cause,
+    "interrupt"
+  )
+  expect_error(ended(status = "aborted"), "status is aborted")
+  expect_error(ended(status = "failed", cause = "request"), "status is aborted")
+  expect_error(ended(status = "canceled"))
+  expect_error(ended(status = "aborted", cause = "timeout"))
+})

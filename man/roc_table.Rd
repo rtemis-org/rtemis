@@ -31,7 +31,8 @@ per curve. \code{NULL} keeps every vertex.}
 }
 \value{
 data.table with columns \code{sample}; \code{resample}, for \code{variant = "per_resample"}; \code{class}; \code{fpr}; \code{tpr}; \code{auc}, constant within a curve;
-and \code{omitted}.
+\code{omitted}; and \code{n_vertices}, the number of vertices of the curve before
+\code{max_points} is applied.
 }
 \description{
 The ROC curves of a fitted classification model for each sample it stores

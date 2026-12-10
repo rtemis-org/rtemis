@@ -11,7 +11,8 @@ tuning_grid(x)
 }
 \value{
 data.frame with one row per combination and one column per searched
-hyperparameter, or NULL if nothing needs tuning.
+hyperparameter, plus one \verb{.pending_<name>} column per hyperparameter left
+to the backend, or NULL if nothing needs tuning.
 }
 \description{
 The set of hyperparameter combinations a grid search would fit, one per row.
@@ -27,6 +28,12 @@ of 0, so a search over both drops it from the higher-order rows.
 \item Rows that become identical once that is done are collapsed, so a
 combination is never fit, scored, and ranked twice.
 }
+
+An unset hyperparameter that the backend selects in each fit, such as the
+\code{lambda} of \code{setup_GLMNET()} or the \code{nrounds} of \code{setup_LightGBM()}, holds
+\code{NA} of its declared type, and the logical column \verb{.pending_<name>} is
+\code{TRUE} in its rows. The search replaces those values with the aggregate of
+the values selected in the fits of each row.
 
 \code{tune_GridSearch()} fits exactly these rows, so what this prints is what will
 run.

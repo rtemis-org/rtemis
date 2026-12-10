@@ -66,6 +66,11 @@ SHAP_ESTIMATOR_PERTURBATION <- c(
   ExpertSHAP = "interventional"
 )
 
+# Estimators that take their expectations from the fitted model: path-dependent
+# TreeSHAP weights each coalition by the training coverage stored in the trees.
+# `explain()` aborts when a background is passed to one of them.
+SHAP_MODEL_BASELINE_ESTIMATORS <- c("TreeSHAP")
+
 # The two value functions, which answer different questions and disagree
 # whenever features are correlated. Neither is the correct one: the choice is
 # the question being asked (Chen, Janizek, Lundberg and Lee, 2020).

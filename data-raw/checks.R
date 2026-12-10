@@ -698,7 +698,7 @@ CHECKS_RULES <- list(
       n_features = "n_unsupported_features"
     ),
     slots = list(feature_labels = 'pluck(unsupported_features, "label")'),
-    message = "{n_features} {n_features|predictor is|predictors are} neither numeric nor a factor: {feature_labels}."
+    message = "{n_features} {n_features|predictor is|predictors are} neither numeric nor a factor: {feature_labels}. Convert {n_features|it|each} to a factor, or a boolean to 0 and 1."
   ),
 
   # %% DIM_P_GT_N ----

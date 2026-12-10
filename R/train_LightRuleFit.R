@@ -111,9 +111,24 @@ method(train_, LightRuleFitHyperparameters) <- function(
   nclasses <- if (type == "Classification") nlevels(x[[ncol(x)]]) else 1L
 
   # IFW for LightGBM ----
-  # See setup_LightRuleFit: `ifw = TRUE` applies IFW to both steps, and
-  # `ifw_lightgbm` and `ifw_glmnet` control each step individually.
-  lightgbm_weights <- if (hyperparameters[["ifw_lightgbm"]]) {
+  # `ifw = TRUE` weights both steps and reaches this method as `weights`,
+  # computed by `train()`; `ifw_lightgbm` and `ifw_glmnet` weight one step
+  # each. Each step receives its case weights explicitly and trains with its
+  # own `ifw` off.
+  if (
+    type == "Classification" &&
+      !is.null(weights) &&
+      (hyperparameters[["ifw_lightgbm"]] || hyperparameters[["ifw_glmnet"]])
+  ) {
+    rtemis.core::abort(
+      "Custom weights are defined, but ifw_lightgbm or ifw_glmnet is set to ",
+      "TRUE. Remove the weights, or set both to FALSE.",
+      class = c("rtemis_value_error", "rtemis_input_error")
+    )
+  }
+  lightgbm_weights <- if (
+    type == "Classification" && hyperparameters[["ifw_lightgbm"]]
+  ) {
     ifw(x[[ncol(x)]], verbosity = verbosity)
   } else {
     weights
@@ -126,7 +141,7 @@ method(train_, LightRuleFitHyperparameters) <- function(
     setup_LightGBM(),
     get_hyperparams(hyperparameters, LightRuleFit_lightgbm_params())
   )
-  lgbm_parameters@ifw <- hyperparameters[["ifw_lightgbm"]]
+  lgbm_parameters@ifw <- FALSE
   mod_lgbm <- train(
     x = x,
     dat_validation = dat_validation,
@@ -162,7 +177,9 @@ method(train_, LightRuleFitHyperparameters) <- function(
   cases_by_rules <- match_cases_by_rules(x, lgbm_rules, verbosity = verbosity)
 
   # IFW for LASSO ----
-  glmnet_weights <- if (hyperparameters[["ifw_glmnet"]]) {
+  glmnet_weights <- if (
+    type == "Classification" && hyperparameters[["ifw_glmnet"]]
+  ) {
     ifw(x[[ncol(x)]], verbosity = verbosity)
   } else {
     weights
@@ -171,7 +188,8 @@ method(train_, LightRuleFitHyperparameters) <- function(
   # LASSO: Select Rules ----
   lasso_hyperparameters <- setup_GLMNET(
     alpha = hyperparameters[["alpha_glmnet"]],
-    lambda = hyperparameters[["lambda_glmnet"]]
+    lambda = hyperparameters[["lambda_glmnet"]],
+    ifw = FALSE
   )
   dat_rules <- data.frame(cases_by_rules, y = x[[ncol(x)]])
   colnames(dat_rules)[ncol(dat_rules)] <- colnames(x)[ncol(x)]

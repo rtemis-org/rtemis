@@ -31,7 +31,8 @@ per curve. \code{NULL} keeps every vertex.}
 }
 \value{
 data.table with columns \code{sample}; \code{resample}, for \code{variant = "per_resample"}; \code{class}; \code{recall}; \code{precision}; \code{ap} and \code{prevalence},
-constant within a curve; and \code{omitted}.
+constant within a curve; \code{omitted}; and \code{n_vertices}, the number of vertices
+of the curve before \code{max_points} is applied.
 }
 \description{
 The precision-recall curves of a fitted classification model for each sample

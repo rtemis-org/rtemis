@@ -49,7 +49,10 @@ expand_library <- function(hyperparameters) {
     }
     for (i in seq_len(NROW(grid))) {
       entry <- paste0(nm, "_", i)
-      out[[entry]] <- update(learner, as.list(grid[i, , drop = FALSE]))
+      out[[entry]] <- update(
+        learner,
+        grid_row_values(grid, i, grid_hyperparameter_columns(grid))
+      )
       origin[[entry]] <- nm
     }
   }

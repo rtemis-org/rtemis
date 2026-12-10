@@ -1076,3 +1076,30 @@ test_that("the cluster record states the execution config once, with origins onl
   expect_identical(rec[["execution_config"]][["seed"]], 3L)
   expect_setequal(names(rec[["origin"]]), c("dat_path", "outdir", "verbosity"))
 })
+
+
+test_that("a flexclust fit keeps the start with the smallest distance sum", {
+  skip_if_not_installed("flexclust")
+  xm <- as.matrix(x)
+  set.seed(11L)
+  best <- kcca_fit(xm, setup_KMeans(k = 4L, nstart = 6L), method = "kmeans")
+  set.seed(11L)
+  starts <- vapply(
+    seq_len(6L),
+    function(i) {
+      fit <- flexclust::cclust(
+        xm,
+        k = 4L,
+        dist = "euclidean",
+        method = "kmeans"
+      )
+      as.numeric(flexclust::info(fit, "distsum"))
+    },
+    numeric(1L)
+  )
+  expect_equal(as.numeric(flexclust::info(best, "distsum")), min(starts))
+  for (config in list(setup_KMeans(), setup_HardCL(), setup_NeuralGas())) {
+    expect_identical(config[["nstart"]], 10L)
+  }
+  expect_error(setup_KMeans(nstart = 0L))
+})

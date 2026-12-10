@@ -4,10 +4,14 @@
 \alias{setup_LinearSVM}
 \title{Setup LinearSVM Hyperparameters}
 \usage{
-setup_LinearSVM(cost = 1, ifw = FALSE)
+setup_LinearSVM(cost = 1, scale = TRUE, ifw = FALSE)
 }
 \arguments{
 \item{cost}{(Tunable) Numeric (0, Inf): Cost of constraints violation.}
+
+\item{scale}{Logical: If TRUE, standardize each feature, and the outcome of
+a regression, to zero mean and unit variance inside the fit. The fitted
+model's coefficients and support vectors are on the standardized scale.}
 
 \item{ifw}{(Tunable) Logical: If TRUE, use Inverse Frequency Weighting in classification.}
 }

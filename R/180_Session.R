@@ -15,7 +15,7 @@
 #'
 #' @details
 #' Each element of `@events` is a list with fields: `node_id`, `parent_id`, `kind`,
-#' `label`, `status` (one of `"running"`, `"ok"`, `"error"`, `"aborted"`), `t_start`,
+#' `label`, `status` (one of `"running"`, `"completed"`, `"failed"`, `"aborted"`), `t_start`,
 #' `t_end`, and `meta` (kind-specific payload).
 #'
 #' @author EDG
@@ -122,8 +122,8 @@ method(print, SupervisedSession) <- function(x, output_type = NULL, ...) {
 session_status_glyph <- function(status, output_type = NULL) {
   switch(
     status,
-    ok = fmt("\u2714", col = col_success, output_type = output_type),
-    error = fmt("\u2718", col = col_error, output_type = output_type),
+    completed = fmt("\u2714", col = col_success, output_type = output_type),
+    failed = fmt("\u2718", col = col_error, output_type = output_type),
     aborted = fmt("\u26A0", col = col_warn, output_type = output_type),
     running = fmt("\u2026", col = col_info, output_type = output_type),
     fmt("\u2022", output_type = output_type)
@@ -316,7 +316,7 @@ node_enter <- function(kind, label = NULL, meta = list(), total = NULL) {
 #' enriched sink. No-op when `node_id` is `NULL` or no session is active.
 #'
 #' @param node_id Character or NULL: The id returned by `node_enter()`.
-#' @param status Character: One of `"ok"`, `"error"`, `"aborted"`.
+#' @param status Character: One of `"completed"`, `"failed"`, `"aborted"`.
 #' @param meta List: Additional payload to merge (e.g. metric).
 #' @param error Optional condition: Captured error; its message/class are stored on meta.
 #'
@@ -325,7 +325,12 @@ node_enter <- function(kind, label = NULL, meta = list(), total = NULL) {
 #' @author EDG
 #' @keywords internal
 #' @noRd
-node_exit <- function(node_id, status = "ok", meta = list(), error = NULL) {
+node_exit <- function(
+  node_id,
+  status = "completed",
+  meta = list(),
+  error = NULL
+) {
   if (is.null(node_id)) {
     return(invisible(NULL))
   }
@@ -348,14 +353,14 @@ node_exit <- function(node_id, status = "ok", meta = list(), error = NULL) {
   }
   s[["nodes"]][[node_id]] <- rec
   # Render before popping: session_render derives indentation from the stack length, so
-  # the "done" line must see the same stack depth as the matching "start" line did.
-  session_render(rec, phase = "done", verbosity = s[["verbosity"]])
+  # the "end" line must see the same stack depth as the matching "start" line did.
+  session_render(rec, phase = "end", verbosity = s[["verbosity"]])
   # Pop the stack down to (and excluding) this node; defensive against skipped exits.
   pos <- match(node_id, s[["stack"]])
   if (!is.na(pos)) {
     s[["stack"]] <- s[["stack"]][seq_len(pos - 1L)]
   }
-  session_emit_sink(rec, phase = if (status == "ok") "done" else status)
+  session_emit_sink(rec, phase = "end")
   invisible(NULL)
 } # /rtemis::node_exit
 
@@ -424,8 +429,12 @@ session_clear <- function() {
 #' `n1` again, so the same id names an `outer_fold` in one event and a `train_alg` in the
 #' next. Without the session id the stream cannot be assembled into a tree at all.
 #'
+#' The envelope's `level` is the severity, `"error"` for a failed node and `"info"`
+#' otherwise; `phase` is `"start"` or `"end"`; `status` is the node's status, `"running"`
+#' at the start and `"completed"`, `"failed"`, or `"aborted"` at the end.
+#'
 #' @param rec List: Node record.
-#' @param phase Character: `"start"`, `"done"`, `"error"`, or `"aborted"`.
+#' @param phase Character \{"start", "end"\}: The moment of the node the event marks.
 #' @param total Optional Integer: Expected child count.
 #'
 #' @return Invisible NULL.
@@ -443,13 +452,14 @@ session_emit_sink <- function(rec, phase, total = NULL) {
     text = paste0(rec[["kind"]], session_label_suffix(rec)),
     caller = "train",
     ts = format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
-    level = if (phase == "error") "error" else "info",
+    level = if (identical(rec[["status"]], "failed")) "error" else "info",
+    phase = phase,
     session_id = if (!is.null(s)) s[["id"]] else NA_character_,
     node_id = rec[["node_id"]],
     parent_id = rec[["parent_id"]],
     kind = rec[["kind"]],
     label = rec[["label"]],
-    status = phase,
+    status = rec[["status"]],
     total = total
   ))
   invisible(NULL)
@@ -486,7 +496,7 @@ session_current_node <- function() {
 #' instrumented steps.
 #'
 #' @param rec List: Node record.
-#' @param phase Character: `"start"` or `"done"`.
+#' @param phase Character: `"start"` or `"end"`.
 #' @param verbosity Integer: Top-level verbosity.
 #'
 #' @return Invisible NULL.
@@ -585,7 +595,7 @@ node_meta <- function(meta, node_id = NULL) {
 session_add_node <- function(
   kind,
   label = NULL,
-  status = "ok",
+  status = "completed",
   meta = list(),
   t_start = NULL,
   t_end = NULL
@@ -614,7 +624,7 @@ session_add_node <- function(
   )
   s[["nodes"]][[node_id]] <- rec
   s[["order"]] <- c(s[["order"]], node_id)
-  session_emit_sink(rec, phase = if (status == "ok") "done" else status)
+  session_emit_sink(rec, phase = "end")
   node_id
 } # /rtemis::session_add_node
 
@@ -722,8 +732,8 @@ session_graft <- function(events, parent_id, prefix) {
 #' - `start` Numeric: Node start, milliseconds from session start.
 #' - `end` Numeric: Node end, milliseconds from session start.
 #' - `kind` Character: Node kind (e.g. `"tune"`, `"grid_cell"`, `"train_alg"`).
-#' - `status` Character \{"ok", "error", "aborted", "running"\}: Node status.
-#' - `failed` Logical: `TRUE` when `status` is `"error"` or `"aborted"`.
+#' - `status` Character \{"completed", "failed", "aborted", "running"\}: Node status.
+#' - `incomplete` Logical: `TRUE` when `status` is `"failed"` or `"aborted"`.
 #' - `tip` Character: Preformatted tooltip text (`"name -- duration [status]"`).
 #'
 #' @author EDG
@@ -752,7 +762,7 @@ empty_session_timeline <- function() {
     end = numeric(),
     kind = character(),
     status = character(),
-    failed = logical(),
+    incomplete = logical(),
     tip = character()
   )
 } # /rtemis::empty_session_timeline
@@ -874,7 +884,7 @@ method(session_timeline, SupervisedSession) <- function(x) {
     }
     start[[i]] <- st
     end[[i]] <- en
-    status[[i]] <- e[["status"]] %||% "ok"
+    status[[i]] <- e[["status"]] %||% "completed"
     tip[[i]] <- paste0(
       trimws(nm),
       "\u2014",
@@ -897,7 +907,7 @@ method(session_timeline, SupervisedSession) <- function(x) {
     status = status,
     # Failed/aborted nodes get flagged so renderers can outline them while the
     # fill still encodes the kind.
-    failed = status %in% c("error", "aborted"),
+    incomplete = status %in% c("failed", "aborted"),
     tip = tip
   )
 } # /rtemis::session_timeline.SupervisedSession
@@ -1080,7 +1090,7 @@ session_report <- function(session, verbosity = 1L) {
   statuses <- vapply(events, function(e) e[["status"]], character(1L))
   count_all <- function(k) sum(kinds == k)
   count_fail <- function(k) {
-    sum(kinds == k & statuses %in% c("error", "aborted"))
+    sum(kinds == k & statuses %in% c("failed", "aborted"))
   }
   n_grid <- count_all("grid_cell")
   n_grid_fail <- count_fail("grid_cell")

@@ -1119,7 +1119,12 @@ default_catalog_entries <- function(
 
 
 # %% apply_setup_defaults ----
-#' Apply declared defaults to omitted setup arguments
+#' Prepare setup arguments: integer coercion and declared defaults
+#'
+#' Two steps, in order. `coerce_setup_integers()` converts each supplied
+#' argument of an integer-typed property from whole-number doubles to integer.
+#' The class's default policies then resolve the omitted arguments.
+#'
 #' @param cls S7 class: Class returned by the setup function.
 #' @param envir Environment: Setup call frame, before argument normalization.
 #' @return NULL, invisibly. Resolved arguments are assigned in the setup frame.
@@ -1135,6 +1140,7 @@ apply_setup_defaults <- function(cls, envir = parent.frame()) {
   )
   values <- lapply(nms[supplied], get, envir = envir, inherits = FALSE)
   names(values) <- nms[supplied]
+  values <- coerce_setup_integers(cls, values, envir)
   resolved <- resolve_class_defaults(cls, values)
   policies <- class_default_policies(cls)
   for (nm in intersect(names(resolved[["pending"]]), nms)) {
@@ -1167,6 +1173,43 @@ apply_setup_defaults <- function(cls, envir = parent.frame()) {
   }
   invisible(NULL)
 }
+
+
+# %% coerce_setup_integers ----
+#' Convert whole-number doubles to integer for integer-typed setup arguments
+#'
+#' R reads `20` as a double, and an integer-typed property admits only
+#' integers. Each supplied argument whose declaration has type "integer" is
+#' converted by `clean_int()`, which reaches inside a `tune_over()` domain and
+#' a list, and aborts on a value that is not a whole number. Every other
+#' argument is returned unchanged.
+#'
+#' @param cls S7 class: Class returned by the setup function.
+#' @param values Named list: Supplied setup arguments.
+#' @param envir Environment: Setup call frame, where converted values are
+#'   assigned.
+#'
+#' @return `values`, converted.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+coerce_setup_integers <- function(cls, values, envir) {
+  for (nm in names(values)) {
+    value <- values[[nm]]
+    if (is.null(value) || is.integer(value)) {
+      next
+    }
+    fields <- get_spec_fields(cls@properties[[nm]])
+    if (!identical(fields[["type"]], "integer")) {
+      next
+    }
+    value <- clean_int(value, arg_name = nm)
+    values[[nm]] <- value
+    assign(nm, value, envir = envir)
+  }
+  values
+} # /rtemis::coerce_setup_integers
 
 
 # %% validate_default_policies ----

@@ -1003,7 +1003,9 @@ check_feature_type <- function(profile, feature_names, parts) {
       ngettext(length(unsupported), " predictor is", " predictors are"),
       " neither numeric nor a factor: ",
       paste0("'", unsupported, "' (", classes, ")", collapse = ", "),
-      "."
+      ". Convert ",
+      ngettext(length(unsupported), "it", "each"),
+      " to a factor, or a boolean to 0 and 1."
     ),
     evidence = list(
       features = unname(unsupported),

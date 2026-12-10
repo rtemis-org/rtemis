@@ -283,12 +283,28 @@ test_that("tune-on-null hyperparameters drive the tuned status", {
   expect_identical(setup_LightGBM(force_nrounds = 100L)[["nrounds"]], 100L)
 })
 
-test_that("update() converts the grid NULL sentinel back to NULL", {
-  # expand_grid() encodes NULL search entries as the string "null".
-  h <- update(setup_GLMNET(), list(lambda = "null"))
+test_that("update() sets a grid NA as NULL", {
+  h <- update(setup_GLMNET(lambda = 0.1), list(lambda = NA_real_))
   expect_null(h[["lambda"]])
-  h <- update(setup_LightGBM(), list(nrounds = "null"))
-  expect_null(h[["nrounds"]])
+  h <- update(setup_LightGBM(), list(nrounds = 30L))
+  expect_identical(h[["nrounds"]], 30L)
+  expect_null(update(h, list(nrounds = NA_integer_))[["nrounds"]])
+})
+
+test_that("update() rejects the string 'null' for a numeric hyperparameter", {
+  expect_error(update(setup_GLMNET(), list(lambda = "null")))
+})
+
+test_that("tuning_grid() marks a tune_on_null hyperparameter as pending", {
+  grid <- tuning_grid(setup_GLMNET(alpha = tune_over(0, 1)))
+  expect_identical(grid[["lambda"]], c(NA_real_, NA_real_))
+  expect_identical(grid[[".pending_lambda"]], c(TRUE, TRUE))
+  grid <- tuning_grid(setup_GLMNET(alpha = tune_over(0, 1), lambda = 0.1))
+  expect_false("lambda" %in% names(grid))
+  expect_false(".pending_lambda" %in% names(grid))
+  grid <- tuning_grid(setup_LightGBM(learning_rate = tune_over(0.01, 0.1)))
+  expect_identical(grid[["nrounds"]], c(NA_integer_, NA_integer_))
+  expect_identical(grid[[".pending_nrounds"]], c(TRUE, TRUE))
 })
 
 # %% Constants ----

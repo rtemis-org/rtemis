@@ -1688,7 +1688,7 @@ method(one_hot, class_data.frame) <- function(
     one.hot[[i]] <- oh
   }
   if (verbosity > 0L) {
-    msgdone()
+    msgend()
     report_unseen_levels(n_unseen)
   }
   # `cbind` would build a matrix and coerce every column to the widest common
@@ -1760,7 +1760,7 @@ method(one_hot, class_data.table) <- function(
     columns[[i]] <- indicators
   }
   if (verbosity > 0L) {
-    msgdone()
+    msgend()
     report_unseen_levels(n_unseen)
   }
   # `setDT()` takes the assembled columns by reference, which is why each

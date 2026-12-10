@@ -1,16 +1,38 @@
-# rtemis news
+# rtemis 1.4.5
 
-## 1.4.4
+- The nodes of a `SupervisedSession` take the status `"running"`, `"completed"`, `"failed"`, or `"aborted"`, the vocabulary of R8 and rtemis.core, and `session_timeline()` marks a failed or aborted node in the column `incomplete`.
+- A record's provenance states `status`, `"completed"`, `"failed"`, or `"aborted"`, in place of `outcome`, and, for an aborted run, `cause`: `"request"`, `"interrupt"`, `"time_limit"`, or `"shutdown"`. `record()` takes `status` and `cause`.
+- The events that a session's nodes send to the message sink of 'rtemis.core' carry `phase`, `"start"` or `"end"`, and the node's `status`; `level` is the severity, `"error"` for a failed node.
+- rtemis requires 'rtemis.core' 0.5.0 and 'rtemis.draw' 0.6.0.
+- `observed_predicted_table()` returns the observed and predicted values of a regression model with the least-squares line of each sample. The line and its R-squared come from every case; `max_points` bounds the points returned, as a random sample that keeps the extreme values.
+- `roc_table()` and `pr_table()` give `n_vertices`, the number of vertices of each curve before `max_points` is applied.
+- `setup_LightGBM(force_nrounds = )` trains exactly that number of rounds without early stopping, also with `dat_validation` and during tuning, and the model predicts with every round.
+- A LightRF model trained with `dat_validation` predicts with every tree.
+- Grid search keeps the `lambda` of GLMNET and the `nrounds` of LightGBM that a configuration sets, and fills an unset one with the aggregate of the values its tuning fits selected; `tuning_grid()` marks an unset one with a `.pending_<name>` column.
+- `setup_GLMNET(lambda = )` and `setup_LightRuleFit(lambda_glmnet = )` take one value, or candidates with `tune_over()`.
+- `setup_GLMNET()` sets `ifw = FALSE` by default.
+- `setup_LinearSVM()` and `setup_RadialSVM()` take `scale`. Both apply `ifw = TRUE`, and case weights constant within each class, as class weights, for binary and multiclass outcomes.
+- `setup_KMeans()`, `setup_HardCL()`, and `setup_NeuralGas()` take `nstart`, the number of random starts, 10 by default; the fit with the smallest sum of distances is kept.
+- `explain()` aborts when `background` is passed to TreeSHAP, and samples a background without changing the caller's random number stream.
+- LightRuleFit applies `ifw_lightgbm` and `ifw_glmnet` to classification outcomes and aborts when either is combined with `weights`.
+- The setup functions accept a whole-number double, such as `5`, for every integer argument, including the candidates of `tune_over()`.
+- LightGBM prints the backend's warnings at `verbosity` 2 and above, as LightRF and LightCART do.
+- Tuning LightGBM with `boosting = "dart"` selects `nrounds` from the validation metric of each tuning fit without a backend warning.
+- `train()` names each predictor that is neither numeric nor a factor, with its class and the conversion to apply.
 
-- `plot_pr()` draws the precision-recall curves of a classification model for each stored sample, pooled or per outer resample, with average precision in the legend and a prevalence baseline per curve group; requires 'rtemis.draw' 0.5.5.
-- `pr_table()` returns the precision-recall curves of a classification model for each stored sample, pooled or per outer resample: the data `plot_pr()` draws.
+# rtemis 1.4.4
+
+- `plot_true_pred()` names the observed values "Observed" on the x axis and in its messages.
+- `plot()` on a MassGLM names the coefficient on the x axis, as "Coefficient of age".
+- `plot_pr()` draws the precision-recall curves of a classification model for each stored sample: pooled or per outer resample, with average precision in the legend and a prevalence baseline per curve group; requires 'rtemis.draw' 0.5.5.
+- `pr_table()` returns the precision-recall curves of a classification model for each stored sample: pooled or per outer resample: the data `plot_pr()` draws.
 - `decomp()` and `cluster()` take the algorithm from `config` alone, as in `decomp(x, config = setup_PCA())`; the `algorithm` argument is removed and `config` is the second argument.
 
-## 1.4.3
+# rtemis 1.4.3
 
 - `transformed()` returns a decomposition's components for the data it was fitted on, `clusters()` the cluster label of each case, and `get_membership()` the membership matrix of a soft clustering (CMeans, GMM); `transformed()` and `get_membership()` return a data.table.
 - `get_predictions()` returns the true and predicted values and class probabilities a supervised model stores for each sample, and each outer resample of a resampled model.
-- `roc_table()` returns the ROC curves of a classification model for each stored sample, pooled or per outer resample: the data `plot_roc()` draws.
+- `roc_table()` returns the ROC curves of a classification model for each stored sample: pooled or per outer resample: the data `plot_roc()` draws.
 - `session_timeline()` takes a model as well as its session, and returns zero rows for a session that recorded no events or a model that carries none.
 - `read()` and `ingest()` read from an `http://` or `https://` URL and from a public Hugging Face dataset (`hf://datasets/<owner>/<name>[@<revision>][/<file>]`), downloaded to a temporary file and read by its extension; an `hf://` path naming the repository only reads its one data file, and each `hf://` download is checked against the hash the Hub lists. The `ingest()` manifest records the SHA-256 of the input file, the retrieval time, and an `hf://` path pinned to the resolved commit.
 - `assign_clusters()` assigns new cases to the clusters of a fitted KMeans, HardCL, or NeuralGas clustering.
@@ -25,14 +47,14 @@
 - CART and the LightGBM-based learners report importance zero for predictors in no split, so resampled importance averages over every resample; `plot_varimp()` drops the `absent` argument.
 - rtemis works with S7 0.2.2 and the S7 releases after it, and requires 'rtemis.core' 0.4.7.
 
-## 1.4.2
+# rtemis 1.4.2
 
 
-- The standalone Plotly, networkD3, threejs and leaflet `draw_*()` functions move to the 'rtemis.dplot' package on r-universe, with their themes (`theme_*()`, `choose_theme()`, `available_themes()`), palettes (`get_palette()`), color utilities (`col2grayscale()`, `color_adjust()`, `previewcolor()`), `available_draw()`, `uniprot_get()`, `xtdescribe()`, the `xt_example` data and the `rtemis_theme`, `rtemis_palette` and `rtemis_font` options. 'rtemis.draw' provides their replacements. rtemis keeps `draw_linad()`, which takes an 'rtemis.draw' `Theme`, and `roc_curve()`.
+- The standalone Plotly, networkD3, threejs, and leaflet `draw_*()` functions move to the 'rtemis.dplot' package on r-universe, with their themes (`theme_*()`, `choose_theme()`, `available_themes()`), palettes (`get_palette()`), color utilities (`col2grayscale()`, `color_adjust()`, `previewcolor()`), `available_draw()`, `uniprot_get()`, `xtdescribe()`, the `xt_example` data and the `rtemis_theme`, `rtemis_palette` and `rtemis_font` options. 'rtemis.draw' provides their replacements. rtemis keeps `draw_linad()`, which takes an 'rtemis.draw' `Theme`, and `roc_curve()`.
 - `setup_PCoA()` configures principal coordinates analysis (classical multidimensional scaling) on a choice of dissimilarities; it applies to new data through Gower's out-of-sample formula, so it can be `train()`'s decomposition step, and does not reconstruct the input.
 - `setup_MDS()` configures metric or nonmetric multidimensional scaling through 'vegan' with multiple starts; it cannot be applied to new data and does not reconstruct the input.
 - `review()` assesses a trained supervised model, single-split or resampled: it reports sample sizes, every training and test metric, and comparisons with a baseline predictor, with confidence intervals and tests for a single split and a description of the variation between resamples for a resampled model, then notes small samples, many predictors, and signs of overfitting.
-- `ai_review()` asks a language model, through 'rtemis.llm', to write a summary, evaluation, next steps and caveats from a `review()`, statements citing the review's finding codes, checked against the review; the result keeps the review and records the model, settings, prompt and a hash of the review.
+- `ai_review()` asks a language model, through 'rtemis.llm', to write a summary, evaluation, next steps, and caveats from a `review()`, statements citing the review's finding codes, checked against the review; the result keeps the review and records the model, settings, prompt, and a hash of the review.
 - A fitted model records the value its backend chose for a hyperparameter left unset, so the model and its record state every value the fit used: for example `mtry` for ranger, `nk` for MARS, the loss and optimizer settings for MLP, and the engine settings for LINAD.
 - LightRuleFit stops with a corrective error when its boosting stage makes no split.
 - `setup_TabNet()` rejects `importance_sample_size` when `skip_importance` is TRUE.
@@ -41,10 +63,10 @@
 - `setup_GLMNET()` drops `offset`, which failed at prediction and under resampling.
 - `setup_LINAD()` and `setup_LINADForest()` take `root_forward_stop` and `root_node_test`, the root model's stopping rule and slopes test; unset uses the node-level value.
 - Variable importance (`get_varimp()`) holds one measure per name, each stating what it quantifies (split gain, permutation, coefficient, ...), the cases it was computed on, whether it is signed or depends on predictor units, how it ranks predictors, and a description for the fitted model; the measures replace the single table in `@data`, and `varimp_table()` combines them into one data.frame. `plot_varimp()` ranks bars by the measure's direction (a cross-validated risk smallest first). Linear SVM weights are oriented toward the positive class, and a forest fitted with `importance = "none"` has no importance.
-- `writeup()` writes the Methods and Results sections for a trained supervised model from the model and its `review()`, every number traceable to the field it was read from, with references to R, rtemis, the fitting packages and the statistical methods, a main hyperparameter table (primary hyperparameters and every one tuned, specified or resolved during fitting; `include_hyperparameters` replaces the primary list) and a supplementary table of every hyperparameter with its value, how it was chosen and the values tried, and a list of what the model does not record.
+- `writeup()` writes the Methods and Results sections for a trained supervised model from the model and its `review()`, every number traceable to the field it was read from, with references to R, rtemis, the fitting packages, and the statistical methods, a main hyperparameter table (primary hyperparameters and every one tuned, specified, or resolved during fitting; `include_hyperparameters` replaces the primary list) and a supplementary table of every hyperparameter with its value, how it was chosen and the values tried, and a list of what the model does not record.
 - `write_text()` writes a `writeup()`, `review()` or `ai_review()` as Markdown.
 - Stratified resampling (`setup_KFold()`, `setup_StratSub()`, `setup_StratBoot()`) stratifies a categorical variable by its levels; with more than four levels it grouped adjacent levels together.
-- Metric labels print AUC, PPV and NPV in capitals.
+- Metric labels print AUC, PPV, and NPV in capitals.
 - LightRF predictions are no longer pulled toward 0 when some trees cannot split, as happens on small samples: such trees now predict their sample's center. Training reports how many trees could not split.
 - `setup_SuperConfig()` and `setup_SuperConfigLive()` reject a decomposition that cannot be applied to new data, as reading a supervised config already did.
 - Shared results identify implementation-specific learner, execution, preprocessing, and resampler configs by schema and read their typed settings without inserting omitted defaults.
@@ -54,26 +76,26 @@
 - Each parallel task receives only its own resample or bag; LINADForest and `bias_variance()` pass training data to local workers through shared memory.
 - GAM classification trains on a data.table, which failed for every outcome, and on a multiclass outcome, using mgcv's multinomial family. A multiclass GAM reports no variable importance or standard errors, and `explain()` refuses its GAMTerms estimator; `explanation_methods()` reports GAM's exactness as dependent on the fit.
 - LinearSVM and RadialSVM probabilities are those of the positive class for a binary outcome and follow the outcome's level order for a multiclass one. Binary probabilities were those of the negative class when the first training case belonged to the positive class.
-- `setup_GridSearch()` with `maximize` unset maximizes every metric for which a higher value is better (accuracy, balanced accuracy, sensitivity, specificity, PPV, NPV, F1, AUC, R², concordance) and minimizes the others; it minimized AUC, sensitivity, specificity, PPV, NPV and F1.
-- `se()` is exported: standard errors of the fit for GLM, GAM, BART and LINADForest models.
-- `get_metrics()` returns the metrics a supervised model, resampled model, clustering or decomposition stores for one sample; `calibrated = TRUE` selects a calibrated classifier's calibrated metrics.
+- `setup_GridSearch()` with `maximize` unset maximizes every metric for which a higher value is better (accuracy, balanced accuracy, sensitivity, specificity, PPV, NPV, F1, AUC, R², concordance) and minimizes the others; it minimized AUC, sensitivity, specificity, PPV, NPV, and F1.
+- `se()` is exported: standard errors of the fit for GLM, GAM, BART, and LINADForest models.
+- `get_metrics()` returns the metrics a supervised model, resampled model, clustering, or decomposition stores for one sample; `calibrated = TRUE` selects a calibrated classifier's calibrated metrics.
 - `$` and `[[` read the properties of resampled models, resampled metrics, tuners, LightRuleFit models and `bias_variance()` results, with tab completion, and `[[` reads any property of a decomposition, as `$` does. On these objects and on models and clusterings, a name that is not a property raises an error listing the properties.
 - `plot_varimp()` draws a `SHAP` explanation's mean absolute contributions.
 - `plot()` draws a fitted supervised model's default view: true against predicted values for regression, confusion matrices for classification, and metric distributions for resampled models. `present()` prints the model's description and returns the same view; `plot_roc()` draws ROC curves.
 - Model plots color each data split the same way: training teal, validation purple, test magenta. Confusion matrices shade correct predictions blue and incorrect predictions orange.
-- Imputation fitted on training data is applied to new data: `apply_preprocessor()`, and `train()` on validation, test and resampled test data, impute with what was learned from the training data rather than from the new data.
+- Imputation fitted on training data is applied to new data: `apply_preprocessor()`, and `train()` on validation, test, and resampled test data, impute with what was learned from the training data rather than from the new data.
   - Mean and mode imputation (`impute_type = "meanMode"`) stores the value imputed into every feature in the new config properties `impute_numeric_values` and `impute_level_values`.
   - Mean and mode imputation keeps each feature's type. `impute_numeric` ("mean" or "median") and `impute_categorical` ("mode") replace `impute_discrete` and `impute_continuous`. Integer features take the mean or median rounded half to even, logical features their more frequent value (FALSE on a tie), and factor and character features their mode, a tie going to the first level or the first value in code point order. Integer features took their mode, a tie going to the value appearing last. A supplied value that a feature's type cannot hold is an error.
   - missRanger imputation keeps its fitted random forests in the `Preprocessor` (`@imputer`) and applies them with `predict()`; features with no missing training values take a mean or mode value on new data. All `impute_missRanger_params` reach missRanger, which received only `pmm.k`.
   - micePMM imputation is available to `preprocess()` only: `setup_SupervisedPreprocessor()` does not offer it, and `apply_preprocessor()` refuses a preprocessor that uses it.
   - `setup_SupervisedPreprocessor()` imputes with mean and mode values by default (`impute_type = "meanMode"`); missRanger, fitted on every training set of a `train()` run, is chosen explicitly. The Imputation sections of `setup_SupervisedPreprocessor()` and `setup_Preprocessor()` describe each method's cost and limits.
 
-### Supervised result validation
+## Supervised result validation
 
 - Outcomes, predictions, and classification probabilities must have matching row counts within each sample.
 - Categorical outcomes and predictions must preserve the training class levels and their order; probability matrices require one column for binary classification or one per class for multiclass classification.
 
-## 1.4.1
+# rtemis 1.4.1
 
 - Model plotting and `present()` use rtemis.draw, including session timelines and SVG export; standalone Plotly `draw_*()` functions remain available.
 - Require R >= 4.4.0 for the rtemis.draw backend.
@@ -112,7 +134,7 @@
 - `JSONSchema_to_S7()` reconstructs standalone inheritance and runtime-only properties from schema artifacts, and rejects a `parent` other than the one the schema declares.
 - Reading a table or object with a field its schema does not declare fails with an error naming the field.
 
-## 1.4.0
+# rtemis 1.4.0
 
 - `setup_SerialExecution()`, `setup_FutureExecution()`, and `setup_MiraiExecution()` configure their respective execution backends, replacing `setup_ExecutionConfig()`.
 - `JSONSchema_to_S7()` reconstructs declaration defaults, typed references, and input policies from a supplied artifact graph.
@@ -123,7 +145,7 @@
 - `setup_PAM()` and `setup_PAMK()` configure medoid clustering through 'cluster' and 'fpc'.
 - `setup_HOPACH()` configures hierarchical clustering through 'hopach'.
 
-## 1.3.9
+# rtemis 1.3.9
 
 - Config families publish flat documents with a discriminator and the selected variant's settings.
 - A separate authoring artifact identifies properties reserved for the host.
@@ -134,7 +156,7 @@
 - Supervised records reference session graphs stored as Parquet sidecars.
 - `DataRef` records a sidecar's path, encoding, digest, size, and optional table dimensions.
 
-## 1.3.8
+# rtemis 1.3.8
 
 - `ingest()` reads supported data formats using format-specific configurations and writes Parquet output with a record of the reading decisions.
 - Ingestion configurations accept explicit column type declarations.
@@ -148,7 +170,7 @@
 - `Diagnostic` and `Diagnostics` have published schemas.
 - `check_data()` reports distinct value counts per column.
 
-## 1.3.7
+# rtemis 1.3.7
 
 - `setup_LINAD()` configures the Linear Additive Tree, a decision tree with a linear model at every node whose leaf coefficients are the sum along the path.
 - LINAD recovers a pure linear model at `max_leaves = 1` and a CART-equivalent tree with constant nodes at `gamma = 0`.
@@ -171,7 +193,7 @@
 - Case weights must have one finite, non-negative value per case and a positive mean.
 - Volcano and Manhattan plots share one package-wide pair of colors for positive and negative effects.
 
-## 1.3.6
+# rtemis 1.3.6
 
 - Configs store the paths they are given, without resolving them against the working directory or expanding `~`.
 - `predict()` on a multiclass resampled classification returns an `n x k` probability matrix for `type = "avg"` and a list of them for `type = "all"`.
@@ -203,7 +225,7 @@
 - `setup_Resampler(id_strat = )` takes a column name; `train()` groups resamples by it and excludes it from the features.
 - `read()` reads Parquet files with Arrow `string_view` and `binary_view` columns.
 
-## 1.3.5
+# rtemis 1.3.5
 
 - rtemis is licensed under BSD 3-clause, replacing GPL (>= 3).
 - `train()` parallelizes outer resampling.
@@ -237,7 +259,7 @@
 - MLP uses CUDA when available and the CPU otherwise; `device = "mps"` is supported on request.
 - Printed hyperparameters show search spaces inline, tagged `<tune>`.
 
-## 1.3.4
+# rtemis 1.3.4
 
 - Tuning requires `tune_over()`: `setup_LightRF(max_depth = tune_over(3L, 4L, 5L))`. A bare vector is a value, and `max_depth = 3:5` is an error naming the replacement.
 - Serialized search spaces are tagged objects, `{"candidates": [3, 4, 5]}`, with at least two candidates.
@@ -246,7 +268,7 @@
 - `factor2integer` codes are integer.
 - `scale` and `center` skip columns coded by `factor2integer`.
 
-## 1.3.3
+# rtemis 1.3.3
 
 - `setup_SuperLearner()` configures the cross-validated stacked ensemble of van der Laan, Polley & Hubbard for regression and binary classification.
 - `setup_ModalityStacking()` stacks base learners, each bound to one group of features.
@@ -257,7 +279,7 @@
 - A `SuperConfig` `weights` column supplies case weights and is excluded from the features.
 - `read_config()` validates configs without calling the rtemis CLI; `options(rtemis.validate = )` and `options(rtemis.cli = )` are removed.
 
-## 1.3.2
+# rtemis 1.3.2
 
 - Isotonic calibration keeps probabilities at least `1 / (2 * n)` from 0 and 1.
 - `calibrate(hyperparameters = NULL)` selects `setup_Isotonic()`.
@@ -274,7 +296,7 @@
 - `CalibratedClassification@calibrator` and `CalibratedClassificationRes@calibrator` record the calibrator used.
 - `plot_varimp(measure = )` selects among a model's importance measures.
 
-## 1.3.1
+# rtemis 1.3.1
 
 - Predicted probabilities are a matrix with one row per case and one column per class; binary outcomes carry a single column for the positive class.
 - `train()`, `calibrate()`, `setup_SuperConfig()`, and `setup_SuperConfigLive()` no longer take `algorithm`; the `setup_*()` function names the algorithm.
@@ -298,14 +320,14 @@
 - Hyperparameters bounded by the training data are checked before any model is fit.
 - `setup_LightRF(feature_fraction = NULL)` derives the value from the data.
 
-## 1.3.0
+# rtemis 1.3.0
 
 - Configuration classes declare typed, validated properties from which their JSON Schemas are generated.
 - Optional config properties use `NULL` as the only unset value and reject zero-length values.
 - `S7_to_JSONSchema()`, `S7_dispatcher_JSONSchema()`, and `write_JSONSchema()` generate and write JSON Schemas from S7 classes.
 - `setup_Preprocessor(impute_type = )` lists its choices in the signature.
 
-## 1.2.8
+# rtemis 1.2.8
 
 - `session_timeline()` flattens a `SupervisedSession` execution graph into a timeline table; `session_kind_colors()` provides a shared color map.
 - Progress reporting uses `rtemis.core::progress_lapply()`, including for parallel tuning; 'cli' is no longer a dependency.
@@ -314,7 +336,7 @@
 - `apply_preprocessor()` applies a trained `Preprocessor` to new data, replacing `preprocess(x, Preprocessor)`.
 - `preprocess()` accepts `setup_Preprocessor()` arguments directly, e.g. `preprocess(x, scale = TRUE)`.
 
-## 1.2.7
+# rtemis 1.2.7
 
 - Added `DecomposeConfig` and `ClusterConfig` pipeline-recipe classes with `setup_DecomposeConfig()` / `setup_ClusterConfig()`, mirroring `SuperConfig`: they bundle a data path, the algorithm config (`DecompositionConfig` / `ClusteringConfig`), and an output directory.
 - `decomp()` now accepts `DecomposeConfig` objects.
@@ -322,7 +344,7 @@
 - Added `outdir` arg to `decomp()` and `cluster()`.
 - Added `read_config()` & `write_config()` with support for the new `supervised`, `decompose`, `cluster` schemas.
 
-## 1.2.6
+# rtemis 1.2.6
 
 - `SupervisedRes` now records `preprocessor_config` and `decomposition_config`; updated `repr`.
 - Added early input validation: column-type check in `check_supervised`, new `check_numeric_or_factor()`, and a check that the requested decomposition exists.
@@ -331,14 +353,14 @@
 - `repr` moved to `rtemis.core`; metric acronyms now capitalized in console output.
 - Extracted `roc_curve()`.
 
-## 1.2.5
+# rtemis 1.2.5
 
 - Adopted the `rtemis.core` condition system (`rtemis.core::abort()` / `warn()`); documentation now links to rtemis conditions.
 - `read()` now errors if the file does not exist.
 - Improved `sanitize_path()`.
 - Initial `SupervisedSession` support.
 
-## 1.2.4
+# rtemis 1.2.4
 
 - Added `nanoparquet` support for reading and writing data (added to Suggests).
 - Added `default_n_workers()`, used in `.onAttach()`.
@@ -347,14 +369,14 @@
 - WASM-safe parallel-worker detection.
 - Moved shared utilities to `rtemis.core`.
 
-## 1.2.3
+# rtemis 1.2.3
 
 - Added `decomposition_config` support to `SuperConfig`, `SuperConfigLive`, and `train()`, with new `apply_decomp` methods where supported.
 - Converted `Regression` and `Classification` metric field names to lower case.
 - Added `description` field to `to_json()` output.
 - Added `verbosity` argument to the `describe()` S7 generic and methods.
 
-## 1.2.2
+# rtemis 1.2.2
 
 - Added `set_positive_class()`. Can be used directly by users. Used by `rtemis.server` and `rtemislive` to pass the positive case from the UI to `rtemis`.
 - Added `positive_class` field to `SuperConfigLive`.
@@ -363,12 +385,12 @@
 - Added `get_varimp()` method.
 - Added `rtemis.core` to Imports.
 
-## 1.2.1
+# rtemis 1.2.1
 
 - Added the package name to S7 class definitions.
 - Exported additional internals required by `rtemis.server`.
 
-## 1.2.0
+# rtemis 1.2.0
 
 - Add `rtemis.server` support:
   - New `SuperConfigLive` S7 class for server-based training configuration.
@@ -377,10 +399,10 @@
 - Add `verbosity` argument to `predict_super()`; remove `...`.
 - Add `names()` S7 method for `Theme` objects.
 
-## 1.0.1
+# rtemis 1.0.1
 
 - Introduce `VariableImportance` S7 class to represent variable importance data, allowing for more than one measure of importance per model and update all relevant classes and methods.
 - Calculate Partial_Effect_Variance as variable importance measure for GAM models
 - Add `execution_config` argument to internal `train_` method and use it in LightRuleFit to propagate to LightGBM and GLMNET calls.
 
-## 1.0.0 First CRAN release
+# rtemis 1.0.0 First CRAN release

@@ -38,8 +38,8 @@ fitted LINAD model itself.}
 size selected at training.}
 
 \item{top}{Optional Integer: Show this many coefficients per node, largest in
-absolute value first. NULL shows every one, which on a wide model is neither
-readable nor quick to render.}
+absolute value first. NULL shows every one; on a model with many features,
+the tables are long and slow to render.}
 
 \item{sort_coefs}{Logical: If TRUE, order each table by absolute coefficient.}
 
@@ -132,10 +132,8 @@ The intercept is excluded from the color range. It is typically far larger
 than any slope and would compress every other coefficient into the middle of
 the scale.
 
-This is the reference implementation for the LINAD tree plot, built on
-\code{visNetwork} because a tooltip carrying a real HTML table needs a backend
-whose tooltip is an HTML element. Plotly, which every other \verb{draw_*} uses,
-renders hover labels as SVG and cannot express a table at all.
+The plot is a \code{visNetwork} widget, whose tooltips are HTML elements and can
+hold a table.
 }
 \examples{
 \dontshow{if (interactive() && requireNamespace("visNetwork", quietly = TRUE)) withAutoprint(\{ # examplesIf}

@@ -62,13 +62,18 @@ jobs:
           r-version: release
           use-public-rspm: true
           extra-repositories: https://rtemis-org.r-universe.dev
+      # A package that declares S7 classes holds the base-class validators of
+      # the S7 it was built against. `=?source` builds the rtemis packages
+      # against the S7 installed here; a package manager binary can predate it.
+      # A restored library keeps its builds, so an S7 release that changes the
+      # validators needs a new cache-version.
       - uses: r-lib/actions/setup-r-dependencies@v2
         timeout-minutes: 30
         with:
-          extra-packages: any::rcmdcheck
+          extra-packages: any::rcmdcheck, rtemis.core=?source, rtemis.draw=?source, rtemis.llm=?source
           needs: check
           cache: always
-          cache-version: 6
+          cache-version: 8
       - uses: r-lib/actions/check-r-package@v2
         timeout-minutes: 35
         with:

@@ -41,9 +41,10 @@ estimators cannot work without one. A contribution says how far a feature
 moved this case's prediction away from \code{E[f(x)]}, and that expectation is a
 property of the background data, and the model does not store the data it
 was trained on. Pass the training features, or a
-representative sample of them. The exceptions are the estimators that take
-their baseline from the model itself, such as the LightGBM family's; those
-ignore it, and everything else aborts without it.
+representative sample of them. The exception is TreeSHAP, for CART and the
+LightGBM family, which takes its baseline from the training coverage stored
+in the trees: it aborts when a background is passed, and every other
+estimator aborts without one.
 
 Two explanations of one model against different backgrounds are not
 comparable. The result carries a fingerprint of the background it used.

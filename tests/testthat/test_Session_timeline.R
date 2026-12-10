@@ -11,7 +11,7 @@ make_event <- function(
   parent,
   kind,
   label = NULL,
-  status = "ok",
+  status = "completed",
   start_s = 0,
   end_s = NA
 ) {
@@ -50,7 +50,7 @@ test_that("session_timeline returns one row per node in depth-first order", {
   expect_equal(nrow(tl), 4L)
   expect_named(
     tl,
-    c("label", "start", "end", "kind", "status", "failed", "tip")
+    c("label", "start", "end", "kind", "status", "incomplete", "tip")
   )
   expect_equal(tl[["kind"]], c("train", "tune", "grid_cell", "train_alg"))
   # Labels are indented two spaces per depth and include the detail label.
@@ -105,16 +105,23 @@ test_that("session_timeline flags failed and aborted nodes", {
       "n2",
       "n1",
       "train_alg",
-      status = "error",
+      status = "failed",
       start_s = 0,
       end_s = 1
     ),
     make_event("n3", "n1", "tune", status = "aborted", start_s = 1, end_s = 2),
-    make_event("n4", "n1", "predict", status = "ok", start_s = 2, end_s = 3)
+    make_event(
+      "n4",
+      "n1",
+      "predict",
+      status = "completed",
+      start_s = 2,
+      end_s = 3
+    )
   )
   tl <- session_timeline(make_session(events))
-  expect_equal(tl[["failed"]], c(FALSE, TRUE, TRUE, FALSE))
-  expect_match(tl[["tip"]][[2L]], "\\[error\\]")
+  expect_equal(tl[["incomplete"]], c(FALSE, TRUE, TRUE, FALSE))
+  expect_match(tl[["tip"]][[2L]], "\\[failed\\]")
 })
 
 test_that("session_timeline disambiguates duplicate labels", {
@@ -138,7 +145,7 @@ test_that("a session with no recorded nodes has an empty timeline", {
   expect_identical(NROW(tl), 0L)
   expect_identical(
     names(tl),
-    c("label", "start", "end", "kind", "status", "failed", "tip")
+    c("label", "start", "end", "kind", "status", "incomplete", "tip")
   )
   expect_error(
     plot(make_session(list())),

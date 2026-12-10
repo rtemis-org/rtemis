@@ -1,7 +1,7 @@
 Package: rtemis
-Version: 1.4.4
+Version: 1.4.5
 Title: Schema-Driven Machine Learning and Visualization
-Date: 2026-11-03
+Date: 2026-12-09
 Authors@R: person(given = "E.D.", family = "Gennatas", role = c("aut", "cre", "cph"), 
     email = "gennatas@gmail.com", comment = c(ORCID = "0000-0001-9280-3609"))
 Description: Machine learning and visualization package with an 'S7' backend featuring
@@ -32,8 +32,8 @@ Imports:
     openssl,
     parallel,
     parallelly,
-    rtemis.core (>= 0.4.7),
-    rtemis.draw (>= 0.5.5),
+    rtemis.core (>= 0.5.0),
+    rtemis.draw (>= 0.6.0),
     stats,
     S7,
     utils
@@ -104,4 +104,4 @@ Encoding: UTF-8
 Language: en-US
 Config/testthat/edition: 3
 Roxygen: list(markdown = TRUE)
-Config/roxygen2/version: 8.1.1
+Config/roxygen2/version: 8.1.2

@@ -1276,8 +1276,23 @@ test_that("FEATURE_TYPE_UNSUPPORTED fires despite the preprocessor's character2f
       ),
       verbosity = 0L
     ),
-    "not numeric or factor"
+    "neither numeric nor a factor"
   )
+})
+
+
+test_that("train() names each unsupported predictor, its class, and the conversion", {
+  dat <- data.frame(
+    a = rnorm(40L),
+    flag = rep(c(TRUE, FALSE), 20L),
+    y = rnorm(40L)
+  )
+  err <- expect_error(
+    train(dat, hyperparameters = setup_GLM(), verbosity = 0L),
+    class = "rtemis_data_error"
+  )
+  expect_match(conditionMessage(err), "`flag` (logical)", fixed = TRUE)
+  expect_match(conditionMessage(err), "as.integer()", fixed = TRUE)
 })
 
 

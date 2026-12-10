@@ -4,12 +4,16 @@
 \alias{setup_RadialSVM}
 \title{Setup RadialSVM Hyperparameters}
 \usage{
-setup_RadialSVM(cost = 1, gamma = 0.01, ifw = FALSE)
+setup_RadialSVM(cost = 1, gamma = 0.01, scale = TRUE, ifw = FALSE)
 }
 \arguments{
 \item{cost}{(Tunable) Numeric (0, Inf): Cost of constraints violation.}
 
 \item{gamma}{(Tunable) Numeric (0, Inf): Kernel coefficient.}
+
+\item{scale}{Logical: If TRUE, standardize each feature, and the outcome of
+a regression, to zero mean and unit variance inside the fit. The fitted
+model's coefficients and support vectors are on the standardized scale.}
 
 \item{ifw}{(Tunable) Logical: If TRUE, use Inverse Frequency Weighting in classification.}
 }

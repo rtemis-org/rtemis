@@ -106,19 +106,14 @@ method(train_, LightRFHyperparameters) <- function(
   )
   params <- Filter(Negate(is.null), params)
 
-  model <- lightgbm::lgb.train(
+  model <- lightgbm_fit(
     params = params,
     data = x,
     nrounds = hyperparameters[["nrounds"]],
-    valids = if (!is.null(dat_validation)) {
-      list(training = x, validation = dat_validation)
-    } else {
-      list(training = x)
-    },
+    dat_validation = dat_validation,
     early_stopping_rounds = hyperparameters[["early_stopping_rounds"]],
-    verbose = verbosity - 2L
+    verbosity = verbosity
   )
-  check_inherits(model, "lgb.Booster")
   model <- score_unsplit_lightrf_trees(model, x, params, verbosity)
   # `hyperparameters` is returned because this method resolved values into
   # it (R copied the caller's object, so the caller cannot see them).
@@ -272,5 +267,9 @@ score_unsplit_lightrf_trees <- function(model, data, params, verbosity = 1L) {
   # is not until asked, and would fail to predict after `readRDS()`.
   patched <- lightgbm::lgb.load(model_str = paste(parts, collapse = "\n"))
   lightgbm::lgb.make_serializable(patched)
+  # The model text holds the trees only; the evaluation log and the iteration
+  # the forest predicts with are fields of the trained booster.
+  patched[["record_evals"]] <- model[["record_evals"]]
+  patched[["best_iter"]] <- model[["best_iter"]]
   patched
 } # /rtemis::score_unsplit_lightrf_trees

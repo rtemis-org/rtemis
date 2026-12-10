@@ -13,7 +13,7 @@ setup_GLMNET(
   penalty_factor = NULL,
   standardize = TRUE,
   intercept = TRUE,
-  ifw = TRUE
+  ifw = FALSE
 )
 }
 \arguments{
@@ -25,7 +25,7 @@ setup_GLMNET(
 
 \item{nlambda}{Integer [1, Inf): Number of lambda values.}
 
-\item{lambda}{Optional Numeric [0, Inf) vector: Lambda values. NULL = determined by cv.glmnet during tuning.}
+\item{lambda}{(Tunable) Optional Numeric [0, Inf): Regularization strength. NULL = determined by cv.glmnet during tuning.}
 
 \item{penalty_factor}{Optional Numeric [0, Inf) vector: Penalty factor for each design-matrix column (factors expanded to indicator columns). NULL uses 1 for every column.}
 

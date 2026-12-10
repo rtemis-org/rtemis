@@ -4,12 +4,16 @@
 \alias{setup_NeuralGas}
 \title{Setup NeuralGasConfig}
 \usage{
-setup_NeuralGas(k = 3L, dist = "euclidean", features = NULL)
+setup_NeuralGas(k = 3L, dist = "euclidean", nstart = 10L, features = NULL)
 }
 \arguments{
 \item{k}{Integer [1, Inf): Number of clusters.}
 
 \item{dist}{Character \{"euclidean", "manhattan"\}: Distance measure to use.}
+
+\item{nstart}{Integer [1, Inf): Number of fits from random initial centers.
+The fit with the smallest sum of distances from each case to its cluster
+center is kept.}
 
 \item{features}{Optional Character vector: Names of at least 2 distinct
 feature columns to cluster on. \code{NULL} clusters on all numeric features.}

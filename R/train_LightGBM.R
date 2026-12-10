@@ -37,9 +37,12 @@ method(train_, LightGBMHyperparameters) <- function(
     )
   }
 
-  # When nrounds is unset (NULL), train up to max_nrounds using early
-  # stopping. (During tuning, the best iteration is captured as best_iter.)
-  if (is.null(hyperparameters[["nrounds"]])) {
+  # Unset `nrounds` is selected by early stopping, up to `max_nrounds`: the
+  # tuner fits each cell with its held-out fold as `dat_validation` and reads
+  # its `best_iter` back. A set `nrounds`, from `force_nrounds` or from
+  # tuning, trains exactly that many iterations.
+  select_nrounds <- is.null(hyperparameters[["nrounds"]])
+  if (select_nrounds) {
     hyperparameters@nrounds <- hyperparameters[["max_nrounds"]]
   }
 
@@ -105,19 +108,16 @@ method(train_, LightGBMHyperparameters) <- function(
   )
   params <- Filter(Negate(is.null), params)
 
-  model <- lightgbm::lgb.train(
+  model <- lightgbm_fit(
     params = params,
     data = x,
     nrounds = hyperparameters[["nrounds"]],
-    valids = if (!is.null(dat_validation)) {
-      list(training = x, validation = dat_validation)
-    } else {
-      list(training = x)
+    dat_validation = dat_validation,
+    early_stopping_rounds = if (select_nrounds) {
+      hyperparameters[["early_stopping_rounds"]]
     },
-    early_stopping_rounds = hyperparameters[["early_stopping_rounds"]],
-    verbose = verbosity - 1L
+    verbosity = verbosity
   )
-  check_inherits(model, "lgb.Booster")
   # `hyperparameters` is returned because this method resolved values into
   # it (R copied the caller's object, so the caller cannot see them).
   # `train()` adopts them, and the fitted model reports what it used.
@@ -195,8 +195,9 @@ method(learning_curve_super, class_lgb.Booster) <- function(model) {
     loss_training = training,
     loss_validation = validation,
     unit = "boosting iterations",
-    # `best_iter` is -1 where no early stopping ran, and the model then kept
-    # every iteration it was asked for.
+    # `lightgbm_fit()` sets `best_iter` to the iteration the booster predicts
+    # with. A booster trained by `lgb.train()` without a validation set has
+    # `best_iter` -1 and predicts with every iteration.
     selected = if (is.null(best) || is.na(best) || best < 1L) {
       max(length(training), length(validation))
     } else {

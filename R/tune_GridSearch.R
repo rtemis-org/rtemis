@@ -93,19 +93,6 @@ tune_GridSearch <- function(
   # `tuning_members()` returns NULL for it so a fit that came from no set leaves
   # `variant` unset.
   members <- tuning_members(hyperparameters)
-  # Which hyperparameters were left for the search to determine. The GLMNET and
-  # LightGBM collection steps below read it to tell "the user fixed this" from
-  # "the backend chose it". For a set it is the union over members: those steps
-  # rewrite the whole grid, so the question they ask -- was this left open? --
-  # is only answerable of the search as a whole.
-  grid_params <- if (is.null(members)) {
-    get_hyperparams_need_tuning(hyperparameters)
-  } else {
-    Reduce(
-      function(a, b) utils::modifyList(a, b),
-      lapply(members, get_hyperparams_need_tuning)
-    )
-  }
   search_type <- tuner_config[["search_type"]]
   grid_summary <- tuning_grid_summary(hyperparameters, tuner_config)
   n_resamples <- grid_summary[["n_resamples"]]
@@ -249,7 +236,7 @@ tune_GridSearch <- function(
         r[["resample_id"]],
         ")"
       ),
-      status = if (failed_cell) "error" else "ok",
+      status = if (failed_cell) "failed" else "completed",
       meta = list(resample_id = r[["resample_id"]], error = r[["error"]]),
       t_start = r[["t_start"]],
       t_end = r[["t_end"]]
@@ -332,73 +319,35 @@ tune_GridSearch <- function(
     by = param_combo_id
   ]
 
-  tune_results <- list(
-    param_grid = param_grid,
-    metrics_training = metrics_training_by_combo_id,
-    metrics_validation = metrics_validation_by_combo_id
-  )
-
   # Algorithm-specific collection ----
-  # Values a backend determines during each cell's fit are collected and
-  # averaged across resamples.
+  # A grid row that leaves a `tune_on_null` hyperparameter to the backend
+  # takes the aggregate of the values its fits selected: `lambda` by
+  # cv.glmnet, `nrounds` by early stopping. Rows that set the value keep it.
+  aggregate_fn <- tuner_config[["metrics_aggregate_fn"]]
   ## GLMNET ----
   if (algorithm == "GLMNET") {
-    if (is.null(grid_params[["lambda"]])) {
-      # if lambda was NULL, cv.glmnet was run and optimal lambda was estimated
-      # For each i in grid_run, get grid_run[[i]]$hyperparameters[[grid_run[[i]]$hyperparameters$which_lambda_cv]]
-      if (verbosity > 1L) {
-        info("Extracting best lambda from GLMNET models...")
-      }
-      lambda_cv2 <- data.table(
-        lambda = sapply(
-          grid_run,
-          function(x) {
-            x[["hyperparameters"]][[x[["hyperparameters"]][[
-              "which_lambda_cv"
-            ]]]]
-          }
-        )
-      )
-      lambda_cv2[,
-        param_combo_id := rep(
-          seq_len(n_param_combinations),
-          each = n_resamples
-        )
-      ]
-      lambda_by_param_combo_id <- lambda_cv2[,
-        lapply(.SD, get(tuner_config[["metrics_aggregate_fn"]])),
-        by = param_combo_id
-      ]
-      # Replace NULL lambda in tune_results$param_grid with average value of CV-squared lambda
-      stopifnot(tune_results[["param_grid"]][["lambda"]] == "null")
-      param_grid[["lambda"]] <- tune_results[["param_grid"]][[
-        "lambda"
-      ]] <- lambda_by_param_combo_id[["lambda"]]
-    }
+    param_grid <- collect_pending_values(
+      param_grid,
+      "lambda",
+      cell_selected_values(grid_run, function(hp) {
+        hp[[hp[["which_lambda_cv"]]]]
+      }),
+      n_resamples = n_resamples,
+      aggregate_fn = aggregate_fn,
+      verbosity = verbosity
+    )
   } # /GLMNET
 
   ## LightGBM ----
   if (algorithm == "LightGBM") {
-    if (is.null(grid_params[["nrounds"]])) {
-      if (verbosity > 1L) {
-        info("Extracting best N of iterations from LightGBM models...")
-      }
-      nrounds_cv <- data.table(
-        nrounds = sapply(grid_run, \(x) x[["hyperparameters"]][["best_iter"]])
-      )
-      nrounds_cv[["param_combo_id"]] <- rep(
-        seq_len(n_param_combinations),
-        each = n_resamples
-      )
-      nrounds_by_param_combo_id <- nrounds_cv[,
-        lapply(.SD, get(tuner_config[["metrics_aggregate_fn"]])),
-        by = param_combo_id
-      ]
-      # Replace NULL nrounds in tune_results$param_grid with average value of Res nrounds
-      stopifnot(tune_results[["param_grid"]][["nrounds"]] == "null")
-      param_grid[["nrounds"]] <- tune_results[["param_grid"]][["nrounds"]] <-
-        as.integer(round(nrounds_by_param_combo_id[["nrounds"]]))
-    }
+    param_grid <- collect_pending_values(
+      param_grid,
+      "nrounds",
+      cell_selected_values(grid_run, function(hp) hp[["best_iter"]]),
+      n_resamples = n_resamples,
+      aggregate_fn = aggregate_fn,
+      verbosity = verbosity
+    )
   } # /LightGBM
 
   ## GBM, H2OGBM ----
@@ -475,8 +424,17 @@ tune_GridSearch <- function(
       leaves_by_param_combo_id[["best_n_leaves"]]
     ))
     param_grid[["best_n_leaves"]] <- selected_leaves
-    tune_results[["param_grid"]][["best_n_leaves"]] <- selected_leaves
   } # /LINAD
+
+  param_grid <- param_grid[,
+    !is_pending_column(names(param_grid)),
+    drop = FALSE
+  ]
+  tune_results <- list(
+    param_grid = param_grid,
+    metrics_training = metrics_training_by_combo_id,
+    metrics_validation = metrics_validation_by_combo_id
+  )
 
   ## LIHADBoost ----
   # if (algorithm == "LIHADBoost") {
@@ -787,8 +745,10 @@ make_grid_cell_runner <- function(
     )
 
     # Algorithm-specific params ----
-    # => add to hyperparameters
-    if (algorithm == "GLMNET") {
+    # Values the backend selected in a cell whose grid row left them to it:
+    # `lambda` by cv.glmnet, `nrounds` by early stopping. A cell with the value
+    # set selected nothing.
+    if (algorithm == "GLMNET" && is.null(hyperparams1[["lambda"]])) {
       out1[["hyperparameters"]]@hyperparameters[["lambda.min"]] <- mod1@model[[
         "lambda.min"
       ]]
@@ -796,18 +756,19 @@ make_grid_cell_runner <- function(
         "lambda.1se"
       ]]
     }
-    if (algorithm == "LightGBM") {
-      # Check best_iter is meaningful, otherwise issue message and set to 100L
+    if (algorithm == "LightGBM" && is.null(hyperparams1[["nrounds"]])) {
+      # Each cell trains with its held-out fold as the validation set, from
+      # which `lgb.train()` records `best_iter`: by early stopping, or, under
+      # "dart" boosting, as the iteration that optimizes the validation metric.
       best_iter <- mod1@model[["best_iter"]]
-      if (is.null(best_iter) || best_iter == -1 || best_iter == 0) {
-        info(
-          paste(
-            "best_iter returned from lightgbm:",
-            best_iter,
-            "- setting to 100L"
-          )
+      if (is.null(best_iter) || is.na(best_iter) || best_iter < 1L) {
+        rtemis.core::abort(
+          "LightGBM reported no best iteration for a tuning fit with a ",
+          "validation set (best_iter: ",
+          if (is.null(best_iter)) "NULL" else best_iter,
+          "). Set `force_nrounds` to train a fixed number of rounds.",
+          class = c("rtemis_runtime_error", "rtemis_error")
         )
-        best_iter <- 100L
       }
       out1[["hyperparameters"]]@hyperparameters[["best_iter"]] <- best_iter
     }
@@ -823,6 +784,90 @@ make_grid_cell_runner <- function(
     out1
   }
 } # /rtemis::make_grid_cell_runner
+
+
+# %% cell_selected_values ----
+#' Value each grid cell's backend selected
+#'
+#' @param grid_run List: Cell results, one per grid cell, in cell order.
+#' @param select Function: Takes a cell's `Hyperparameters` and returns the
+#'   value its backend selected, or NULL for a cell that selected none.
+#'
+#' @return Numeric, one element per cell, NA for a cell that selected nothing
+#'   or failed before recording its hyperparameters.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+cell_selected_values <- function(grid_run, select) {
+  vapply(
+    grid_run,
+    function(cell) {
+      hp <- cell[["hyperparameters"]]
+      value <- if (is.null(hp)) NULL else select(hp)
+      if (is.null(value)) NA_real_ else as.numeric(value)
+    },
+    numeric(1L)
+  )
+} # /rtemis::cell_selected_values
+
+
+# %% collect_pending_values ----
+#' Fill the grid rows that left a hyperparameter to the backend
+#'
+#' The rows whose pending mask for `name` is TRUE take the aggregate, by
+#' `aggregate_fn` with missing values removed, of the values selected in their
+#' fits. Every other row keeps the value it searched. An integer column receives
+#' the rounded aggregate.
+#'
+#' @param param_grid data.frame: Tuning grid, one row per combination.
+#' @param name Character: Hyperparameter.
+#' @param values Numeric: Value selected in each grid cell, NA where none was,
+#'   with the resample varying fastest within a combination.
+#' @param n_resamples Integer: Resamples per combination.
+#' @param aggregate_fn Character: Name of the aggregation function.
+#' @param verbosity Integer: Verbosity level.
+#'
+#' @return data.frame: `param_grid` with the pending rows of `name` filled.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+collect_pending_values <- function(
+  param_grid,
+  name,
+  values,
+  n_resamples,
+  aggregate_fn,
+  verbosity = 1L
+) {
+  mask <- pending_column(name)
+  if (!mask %in% names(param_grid)) {
+    return(param_grid)
+  }
+  rows <- which(param_grid[[mask]])
+  if (length(rows) == 0L) {
+    return(param_grid)
+  }
+  if (verbosity > 1L) {
+    info("Collecting the ", name, " selected in each fit...")
+  }
+  combo <- rep(seq_len(NROW(param_grid)), each = n_resamples)
+  fn <- get(aggregate_fn)
+  aggregated <- vapply(
+    rows,
+    function(row) {
+      selected <- values[combo == row]
+      if (all(is.na(selected))) NA_real_ else fn(selected, na.rm = TRUE)
+    },
+    numeric(1L)
+  )
+  if (is.integer(param_grid[[name]])) {
+    aggregated <- as.integer(round(aggregated))
+  }
+  param_grid[[name]][rows] <- aggregated
+  param_grid
+} # /rtemis::collect_pending_values
 
 
 # %% normalize_cell_result ----
@@ -871,9 +916,8 @@ normalize_cell_result <- function(res, index, resample_id) {
 #'
 #' Reads the searched values off the grid, so that a hyperparameter a gate added
 #' to it -- one held at a single value, but dropped from the combinations that
-#' cannot use it -- is reported too. Both grid markers for an unset value print
-#' as the NULL they become: NA from a closed gate, and `expand_grid()`'s "null"
-#' sentinel from a hyperparameter left to be determined by tuning.
+#' cannot use it -- is reported too. NA, the grid marker for an unset value,
+#' prints as the NULL it becomes.
 #'
 #' @param param_grid data.frame: The tuning grid, without its `param_combo_id`
 #'   column.
@@ -894,7 +938,7 @@ print_tune_finding <- function(param_grid, best_param_combo, pad = 22L) {
     if (length(x) > 1L) {
       return(paste0("(", paste(x, collapse = ", "), ")"))
     }
-    if (is.na(x) || identical(x, "null")) "NULL" else as.character(x)
+    if (is.na(x)) "NULL" else as.character(x)
   }
   # Make list of search values and best value
   tfl <- lapply(names(param_grid), function(nm) {

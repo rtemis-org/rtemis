@@ -3181,7 +3181,7 @@
           ]
         }
       },
-      "message": "{n_features} {n_features|predictor is|predictors are} neither numeric nor a factor: {feature_labels}."
+      "message": "{n_features} {n_features|predictor is|predictors are} neither numeric nor a factor: {feature_labels}. Convert {n_features|it|each} to a factor, or a boolean to 0 and 1."
     },
     {
       "id": "DIM_P_GT_N/encoded-rank-deficient",

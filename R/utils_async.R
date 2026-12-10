@@ -1142,7 +1142,7 @@ progress_plapply <- function(
     drained <- FALSE
     on.exit(
       if (!drained) {
-        progress_end(handle, status = "error")
+        progress_end(handle, status = "failed")
       },
       add = TRUE
     )
@@ -1164,7 +1164,7 @@ progress_plapply <- function(
       )
     }
     drained <- TRUE
-    progress_end(handle, status = "done")
+    progress_end(handle, status = "completed")
     names(out) <- names(X)
     out
   }

@@ -292,7 +292,7 @@ step.}
 
 \item{alpha_glmnet}{(Tunable) Numeric [0, 1]: Alpha for GLMNET.}
 
-\item{lambda_glmnet}{Optional Numeric [0, Inf) vector: Lambda for GLMNET. NULL = determined by cv.glmnet.}
+\item{lambda_glmnet}{(Tunable) Optional Numeric [0, Inf): Lambda for GLMNET. NULL = determined by cv.glmnet.}
 
 \item{ifw_glmnet}{(Tunable) Logical: If TRUE, use Inverse Frequency Weighting in the GLMNET step.}
 

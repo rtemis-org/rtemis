@@ -85,9 +85,9 @@ setup_LightGBM(
 \arguments{
 \item{max_nrounds}{Integer [1, Inf): Maximum number of boosting rounds.}
 
-\item{force_nrounds}{Optional Integer [1, Inf): Use this many boosting rounds. Disables search for nrounds. NULL selects \code{nrounds} during tuning from the best iteration each tuning fit reports, up to \code{max_nrounds}: the fits stop early on their validation cases except under "dart" boosting, and a fit that reports no best iteration counts as 100 rounds.}
+\item{force_nrounds}{Optional Integer [1, Inf): Train exactly this many boosting rounds, without early stopping, also when \code{dat_validation} is passed to \code{\link[=train]{train()}}. Disables search for nrounds. NULL selects \code{nrounds} during tuning, up to \code{max_nrounds}, from the \code{best_iter} of each tuning fit on its validation cases: where early stopping ends the fit, or, under "dart" boosting, which does not stop early, at the iteration that optimizes the validation metric.}
 
-\item{early_stopping_rounds}{Integer [1, Inf): Number of rounds without improvement to stop training.}
+\item{early_stopping_rounds}{Integer [1, Inf): Number of rounds without improvement on the validation cases that stops a tuning fit selecting \code{nrounds}. A fit with \code{nrounds} set, from \code{force_nrounds} or from tuning, trains every round.}
 
 \item{num_leaves}{(Tunable) Integer [1, Inf): Maximum number of leaves in one tree.}
 

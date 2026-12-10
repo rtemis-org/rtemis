@@ -167,7 +167,8 @@ roc_curve <- function(
 #'
 #' @return data.table with columns `sample`; `resample`, for `variant =
 #'   "per_resample"`; `class`; `fpr`; `tpr`; `auc`, constant within a curve;
-#'   and `omitted`.
+#'   `omitted`; and `n_vertices`, the number of vertices of the curve before
+#'   `max_points` is applied.
 #'
 #' @author EDG
 #' @export
@@ -226,15 +227,7 @@ curve_table <- function(
   if (!is.null(sample)) {
     check_character_scalar(sample)
   }
-  if (!is.null(max_points)) {
-    max_points <- clean_posint(max_points)
-    if (max_points < 2L) {
-      rtemis.core::abort(
-        "`max_points` must be at least 2.",
-        class = c("rtemis_value_error", "rtemis_input_error")
-      )
-    }
-  }
+  max_points <- check_max_points(max_points)
   curves <- data.table::as.data.table(plot_data(
     x,
     what = sample %||% "all",
@@ -243,6 +236,8 @@ curve_table <- function(
     labelify = FALSE
   ))
   data.table::setnames(curves, c("split", "fold"), c("sample", "resample"))
+  # Counted before down-sampling, so that a reader of the table can tell.
+  curves[, let(n_vertices = .N), by = c("sample", "resample", "class")]
   # Down-sampled within each curve, keeping its first and last vertex.
   if (!is.null(max_points)) {
     curves <- curves[,
@@ -256,7 +251,7 @@ curve_table <- function(
   data.table::setcolorder(
     curves,
     intersect(
-      c("sample", "resample", "class", coordinates, "omitted"),
+      c("sample", "resample", "class", coordinates, "omitted", "n_vertices"),
       names(curves)
     )
   )
