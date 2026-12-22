@@ -13,7 +13,7 @@ plot_pr(x, ...)
 sample names), \code{variant} (Character: \code{"aggregate"} or \code{"per_resample"}),
 \code{positive} (Optional Character: binary positive class), and \code{labelify}
 (Logical: capitalize sample labels), followed by additional named
-arguments to \code{\link[rtemis.draw:draw_pr]{rtemis.draw::draw_pr()}}.}
+arguments to \code{rtemis.draw::draw_pr()}.}
 }
 \value{
 An ECharts htmlwidget.
@@ -21,7 +21,7 @@ An ECharts htmlwidget.
 \description{
 S7 generic for ordinary and resampled rtemis classification objects using
 ECharts. Sample selection, resample handling, and the positive class follow
-\code{\link[=plot_roc]{plot_roc()}}.
+\code{\link[=plot_roc]{plot_roc()}}. Requires rtemis.draw 0.6.0 or later.
 }
 \details{
 Curves are step functions of recall, and the legend reports average

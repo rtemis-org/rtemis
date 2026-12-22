@@ -37,6 +37,7 @@ of the curve before \code{max_points} is applied.
 \description{
 The precision-recall curves of a fitted classification model for each sample
 it stores predicted probabilities for: the data \code{\link[=plot_pr]{plot_pr()}} draws, as a table.
+Requires rtemis.draw 0.6.0 or later.
 }
 \details{
 Binary models have one curve, for the positive class; multiclass models have
@@ -50,7 +51,7 @@ whose probability or label is missing.
 class, are computed from every case, so \code{max_points} leaves them unchanged.
 }
 \examples{
-\dontshow{if (requireNamespace("rpart", quietly = TRUE)) withAutoprint(\{ # examplesIf}
+\dontshow{if (requireNamespace("rpart", quietly = TRUE) && requireNamespace("rtemis.draw", quietly = TRUE) && utils::packageVersion("rtemis.draw") >= "0.6.0") withAutoprint(\{ # examplesIf}
 mod <- train(iris, hyperparameters = setup_CART(), verbosity = 0L)
 pr_table(mod)
 \dontshow{\}) # examplesIf}
