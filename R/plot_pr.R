@@ -6,7 +6,7 @@
 #'
 #' S7 generic for ordinary and resampled rtemis classification objects using
 #' ECharts. Sample selection, resample handling, and the positive class follow
-#' [plot_roc()].
+#' [plot_roc()]. Requires rtemis.draw 0.6.0 or later.
 #'
 #' Curves are step functions of recall, and the legend reports average
 #' precision, which is the area under the drawn curve. A dotted baseline marks
@@ -27,7 +27,7 @@
 #'   sample names), `variant` (Character: `"aggregate"` or `"per_resample"`),
 #'   `positive` (Optional Character: binary positive class), and `labelify`
 #'   (Logical: capitalize sample labels), followed by additional named
-#'   arguments to [rtemis.draw::draw_pr()].
+#'   arguments to `rtemis.draw::draw_pr()`.
 #' @return An ECharts htmlwidget.
 #' @export
 #' @examplesIf interactive() && requireNamespace("rpart", quietly = TRUE)
@@ -59,7 +59,7 @@ extract_pr_plot_data <- function(
 ) {
   extract_curve_plot_data(
     x,
-    rtemis.draw::pr_vertices,
+    compat_export("rtemis.draw", "pr_vertices", "0.6.0"),
     what,
     variant,
     positive,
@@ -82,7 +82,7 @@ draw_model_pr <- function(
   ...
 ) {
   draw_model_curves(
-    rtemis.draw::draw_pr,
+    compat_export("rtemis.draw", "draw_pr", "0.6.0"),
     pr_plot_data(x, what, variant, positive, labelify),
     variant,
     list(...)
@@ -95,6 +95,7 @@ draw_model_pr <- function(
 #'
 #' The precision-recall curves of a fitted classification model for each sample
 #' it stores predicted probabilities for: the data [plot_pr()] draws, as a table.
+#' Requires rtemis.draw 0.6.0 or later.
 #'
 #' @details
 #' Binary models have one curve, for the positive class; multiclass models have
@@ -127,7 +128,7 @@ draw_model_pr <- function(
 #'
 #' @author EDG
 #' @export
-#' @examplesIf requireNamespace("rpart", quietly = TRUE)
+#' @examplesIf requireNamespace("rpart", quietly = TRUE) && requireNamespace("rtemis.draw", quietly = TRUE) && utils::packageVersion("rtemis.draw") >= "0.6.0"
 #' mod <- train(iris, hyperparameters = setup_CART(), verbosity = 0L)
 #' pr_table(mod)
 pr_table <- function(

@@ -84,8 +84,8 @@ spell-update:
     {{ rscript }} -e "spelling::update_wordlist(confirm = FALSE)"
     @just _msg "Done"
 
-# Document, build the source tarball in a temporary directory, install it, and
-# remove the directory
+# Builds the source tarball in a temporary directory and removes the directory.
+# Document, build, and install the package
 install: document
     @just _msg "─── Installing {{ pkg }} package... ───"
     tmp="$(mktemp -d)" && cd "$tmp" && {{ r }} CMD build --no-build-vignettes --no-manual "{{ justfile_directory() }}" && {{ r }} CMD INSTALL {{ tarball_glob }}; status=$?; rm -rf "$tmp"; exit $status
