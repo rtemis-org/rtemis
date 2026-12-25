@@ -14,8 +14,6 @@
 #
 # Every interval here is analytic, so a review draws no random numbers and the
 # same model always gets the same review.
-#
-# spec: rtemis/review-method
 
 # %% review_binom_interval ----
 #' Clopper-Pearson interval for a proportion

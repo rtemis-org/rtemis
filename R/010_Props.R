@@ -4827,8 +4827,7 @@ VALUE_ORIGINS <- c("user", "default", "derived", "tuned", "unset")
 #'
 #' A parallel map: values keep their plain shape, so a record stays diffable
 #' against a config and every reader of one can read the other. The property
-#' schemas use the same flat-plus-annotation design
-#' (`spec: rtemis/rtemis-types`).
+#' schemas use the same flat-plus-annotation design.
 #'
 #' Each field's permitted origins are narrowed by what it is: run state can only
 #' have been computed, and a value cannot be `"tuned"` unless it is tunable. The

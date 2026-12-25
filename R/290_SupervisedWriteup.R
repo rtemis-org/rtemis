@@ -11,8 +11,6 @@
 # naming a row of the references table. Rendering replaces the tokens, so each
 # number in the text traces to its source, and `ai_writeup()` can reword a
 # template while the numbers stay those of the model.
-#
-# spec: rtemis/writeup
 
 # %% WRITEUP_PARTS ----
 WRITEUP_PARTS <- c("methods", "results")

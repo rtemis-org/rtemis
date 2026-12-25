@@ -10,8 +10,6 @@
 # value, its formatted text and its source and returns the `{key}` token;
 # citations enter only through `writeup_cite_package()` and
 # `writeup_cite_method()`.
-#
-# spec: rtemis/writeup
 
 # %% writeup.Supervised ----
 method(writeup, Supervised) <- function(

@@ -11,8 +11,6 @@
 # each class's own `schema_class(reporting = )` declaration
 # (`schema_reporting()`), which does not inherit.
 #
-# spec: rtemis/writeup#hyperparameter-tables
-#
 # Run with: Rscript data-raw/generate_reporting.R [SCHEMA_REPO]
 
 suppressMessages(devtools::load_all(quiet = TRUE))

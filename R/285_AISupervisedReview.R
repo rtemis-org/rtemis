@@ -13,8 +13,6 @@
 # whose values are in `review`. The provenance -- model, provider, settings,
 # the full prompt, a hash of the review -- makes the interpretation
 # reproducible as far as the model allows and auditable regardless.
-#
-# spec: rtemis/review-method
 
 # %% AIReviewItem ----
 #' AIReviewItem Class

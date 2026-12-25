@@ -19,8 +19,6 @@
 # thumb (cases per predictor). Where no defensible threshold exists -- how wide
 # an interval is "too wide", how large a class imbalance matters -- the value
 # is reported in the tables and no finding is made from it.
-#
-# spec: rtemis/review-method
 
 # %% REVIEW_CODES ----
 # The finding vocabulary, in the order `review()` reports it: what decides

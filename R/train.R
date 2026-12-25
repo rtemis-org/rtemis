@@ -704,7 +704,7 @@ train <- function(
   # Folds run in parallel when the worker ladder assigned workers to this level,
   # which happens only when there is neither a parallelized algorithm nor tuning
   # to spend them on; otherwise the folds run one at a time and each spends the
-  # workers inside itself. spec: rtemis/parallelization.
+  # workers inside itself.
   if (!is.null(outer_resampling_config)) {
     msg0(
       fmt("<> ", col = col_outer, bold = TRUE),

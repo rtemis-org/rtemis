@@ -6,8 +6,6 @@
 # The model receives the review as JSON and the analyst's context, and answers
 # in a declared structure whose statements cite finding codes. The answer is checked against the review before an
 # `AISupervisedReview` is built. The classes live in `285_AISupervisedReview.R`.
-#
-# spec: rtemis/review-method
 
 # %% AI_REVIEW_INSTRUCTIONS ----
 # The fixed part of the prompt. The analyst's context and the review follow it.
