@@ -10,11 +10,16 @@ datr_train <- datr[1:80, ]
 datr_validation <- datr[81:100, ]
 datr_test <- datr[101:120, ]
 
-datc <- data.frame(a = rnorm(100), b = rnorm(100))
-datc[["y"]] <- factor(
-  ifelse(datc[["a"]] + rnorm(100) > 0, "pos", "neg"),
-  levels = c("pos", "neg")
-)
+class_data <- function(n) {
+  x <- data.frame(a = rnorm(n), b = rnorm(n))
+  x[["y"]] <- factor(
+    ifelse(x[["a"]] + rnorm(n) > 0, "pos", "neg"),
+    levels = c("pos", "neg")
+  )
+  x
+}
+datc <- class_data(100)
+datc_calibration <- class_data(60)
 datc_train <- datc[1:70, ]
 datc_test <- datc[71:100, ]
 
@@ -91,7 +96,7 @@ test_that("get_metrics() names the stored samples when one is absent", {
 test_that("get_metrics() rejects calibrated = TRUE on an uncalibrated model", {
   expect_error(
     get_metrics(mod_c, "test", calibrated = TRUE),
-    "requires a calibrated classifier",
+    "requires a calibrated model",
     class = "rtemis_value_error"
   )
   expect_error(get_metrics(mod_c, "test", calibrated = NA), "calibrated")
@@ -102,8 +107,7 @@ test_that("get_metrics() rejects calibrated = TRUE on an uncalibrated model", {
 test_that("get_metrics() returns the calibrated metrics of a calibrated classifier", {
   cal <- calibrate(
     mod_c,
-    predicted_probabilities = mod_c@predicted_prob_training,
-    true_labels = mod_c@y_training,
+    calibration = datc_calibration,
     verbosity = 0L
   )
   expect_identical(get_metrics(cal, "test"), cal@metrics_test)
@@ -200,8 +204,7 @@ test_that("get_predictions() carries the stored class probabilities", {
 test_that("get_predictions() returns the calibrated predictions of a calibrated classifier", {
   cal <- calibrate(
     mod_c,
-    predicted_probabilities = mod_c@predicted_prob_training,
-    true_labels = mod_c@y_training,
+    calibration = datc_calibration,
     verbosity = 0L
   )
   p <- get_predictions(cal, "test", calibrated = TRUE)
@@ -254,7 +257,7 @@ test_that("get_metrics() returns the stored metrics of a clustering", {
   )
   expect_error(
     get_metrics(clust, calibrated = TRUE),
-    "calibrated classifiers only",
+    "calibrated models only",
     class = "rtemis_value_error"
   )
 })

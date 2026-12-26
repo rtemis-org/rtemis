@@ -178,6 +178,7 @@ method(predict_super, class_ranger) <- function(
   execution_config = NULL,
   verbosity = 0L
 ) {
+  check_dependencies("ranger")
   check_inherits(model, "ranger")
   check_inherits(newdata, "data.frame")
   report_unseen_to_model(
@@ -232,6 +233,7 @@ method(survival_super, class_ranger) <- function(
   execution_config = NULL,
   verbosity = 0L
 ) {
+  check_dependencies("ranger")
   report_unseen_to_model(
     newdata,
     model[["forest"]][["covariate.levels"]],

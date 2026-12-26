@@ -18,6 +18,14 @@
 - `train()` refuses a predictor of class `integer64`, which backends read as other numbers.
 - `predict()` on a Ranger or BART model reports the cases whose factor level is absent from training, as one-hot encoding does.
 - `get_predictions(calibrated = TRUE)` returns the calibrated predictions of a resampled classification, and its calibrated confusion matrices are counted from them.
+- `calibrate()` takes the calibration cases as a data set, `calibration`, and predicts them itself. `predicted_probabilities` with `true_labels` remains for binary classification.
+- `calibrate()` supports survival models: it fits a survival model, `setup_AFT()` by default, on the risk scores of the calibration cases.
+- `calibrate()` refuses the training set of the model, a calibrated model, an outcome with more than two classes, calibration cases of one class or without an event, labels with other levels than the training outcome or of another length than the probabilities, a calibrator with `ifw = TRUE`, and unknown arguments.
+- A classification calibrated on its own test set has no calibrated test results, since those cases cannot assess the calibrator.
+- Calibrated metrics of a resampled classification are computed once per outer resample, over the cases its uncalibrated metrics describe.
+- A calibrated model states the number of its calibration cases, and `to_json()` adds their fingerprint and whether they are the test set.
+- `conformal()` refuses `calibration` cases that the probability calibrator was fitted on.
+- `predict()` works in a new session for a model read from a file, for every algorithm. A BART model saved by an earlier version has to be trained again.
 - `writeup()` writes lists of three or more items with a serial comma.
 - `describe()` on a list of models ranks them in the direction of the metric: the lowest value first for an error such as `mse`.
 - 'survival' is imported.

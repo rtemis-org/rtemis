@@ -13,7 +13,7 @@ get_predictions(x, sample = NULL, calibrated = FALSE)
 sample whose predictions to return.}
 
 \item{calibrated}{Logical: If TRUE, return the calibrated predictions of a
-calibrated classifier.}
+calibrated model.}
 }
 \value{
 data.table with one row per case of each selected sample and the
@@ -33,7 +33,7 @@ A \code{Supervised} model stores predictions for the training sample, and for th
 validation and test samples when \link{train} received \code{dat_validation} and
 \code{dat_test}. A \code{SupervisedRes} model stores the training and test
 predictions of each outer resample. The training predictions are the model's
-fitted values, \code{\link[stats:fitted]{stats::fitted()}}. A calibrated classifier also stores its
+fitted values, \code{\link[stats:fitted]{stats::fitted()}}. A calibrated model also stores its
 calibrated predictions, selected with \code{calibrated = TRUE}.
 
 \link{calibrate} fits the calibration model of each outer resample of a

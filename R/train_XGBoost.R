@@ -346,6 +346,7 @@ method(predict_super, class_xgb.Booster) <- function(
   execution_config = NULL,
   verbosity = 0L
 ) {
+  check_dependencies("xgboost")
   predicted <- xgboost_predict(
     model,
     newdata,
@@ -381,6 +382,7 @@ method(survival_super, class_xgb.Booster) <- function(
   execution_config = NULL,
   verbosity = 0L
 ) {
+  check_dependencies("xgboost")
   params <- attr(model, "params", exact = TRUE)
   accelerated_failure_prediction(
     algorithm = "XGBoost",

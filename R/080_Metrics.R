@@ -854,7 +854,7 @@ stored_fit_metrics <- function(x, sample, calibrated, new_data_hint = "") {
   class_name <- S7_class(x)@name
   if (calibrated) {
     abort(
-      "`calibrated = TRUE` applies to calibrated classifiers only; this is a ",
+      "`calibrated = TRUE` applies to calibrated models only; this is a ",
       class_name,
       " object.",
       class = c("rtemis_value_error", "rtemis_input_error")
@@ -1005,6 +1005,47 @@ ClassificationMetricsRes <- schema_class(
 ) # /rtemis::ClassificationMetricsRes
 
 
+# %% repr_prepost_metrics ----
+#' Metrics of one sample before and after calibration
+#'
+#' @param x `ClassificationMetrics` or `SurvivalMetrics` before calibration.
+#' @param x_cal Metrics of the same class after calibration.
+#'
+#' @return Character: Formatted text.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+repr_prepost_metrics <- function(x, x_cal, pad = 2L, output_type = NULL) {
+  if (S7_inherits(x, ClassificationMetrics)) {
+    return(repr_CalibratedClassificationMetrics(
+      x,
+      x_cal,
+      pad = pad,
+      output_type = output_type
+    ))
+  }
+  paste0(
+    repr_S7name(
+      paste(x@sample, "Survival Metrics (Pre => Post Calibration)"),
+      pad = pad,
+      output_type = output_type
+    ),
+    repr_ls(
+      as.list(label_metric_df(paste_dfs(
+        x@metrics,
+        x_cal@metrics,
+        sep = " => ",
+        decimal_places = 3L
+      ))),
+      print_class = FALSE,
+      pad = pad,
+      output_type = output_type
+    )
+  )
+} # /rtemis::repr_prepost_metrics
+
+
 # %% repr.CalibratedClassification ----
 #' @param x `ClassificationMetrics` before calibration.
 #' @param x_cal `ClassificationMetrics` after calibration.
@@ -1104,15 +1145,18 @@ repr_CalibratedClassificationMetrics <- function(
 } # /rtemis::repr_CalibratedClassification
 
 
-# %% repr.CalibratedClassificationResMetrics ----
-#' @param x `ClassificationMetricsRes` before calibration.
-#' @param x_cal `ClassificationMetricsRes` after calibration.
+# %% repr_prepost_metrics_res ----
+#' Resampled metrics of one sample before and after calibration
+#'
+#' @param x `ClassificationMetricsRes` or `SurvivalMetricsRes` before
+#' calibration.
+#' @param x_cal Metrics of the same class after calibration.
 #'
 #' @author EDG
 #'
 #' @keywords internal
 #' @noRd
-repr_CalibratedClassificationResMetrics <- function(
+repr_prepost_metrics_res <- function(
   x,
   x_cal,
   decimal_places = 2L,
@@ -1121,7 +1165,8 @@ repr_CalibratedClassificationResMetrics <- function(
 ) {
   out <- repr_S7name(
     paste(
-      "Resampled Classification",
+      "Resampled",
+      if (S7_inherits(x, SurvivalMetricsRes)) "Survival" else "Classification",
       x@sample,
       "Metrics (Pre => Post Calibration)"
     ),
@@ -1161,10 +1206,13 @@ repr_CalibratedClassificationResMetrics <- function(
   names(post_strings) <- names(x_cal@mean_metrics)
 
   # Combine pre=>post
-  prepost_strings <- lapply(seq_along(pre_strings), function(i) {
-    paste(pre_strings[[i]], post_strings[[i]], sep = " => ")
-  })
-  names(prepost_strings) <- names(pre_strings)
+  prepost_strings <- sapply(
+    names(pre_strings),
+    function(name) {
+      paste(pre_strings[[name]], post_strings[[name]], sep = " => ")
+    },
+    simplify = FALSE
+  )
 
   out <- paste0(
     out,
@@ -1177,4 +1225,4 @@ repr_CalibratedClassificationResMetrics <- function(
     )
   )
   out
-} # /rtemis::repr_CalibratedClassificationResMetrics
+} # /rtemis::repr_prepost_metrics_res

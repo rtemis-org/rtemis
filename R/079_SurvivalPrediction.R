@@ -7,6 +7,8 @@
 # names the parts the fitted model predicts itself; rtemis derives the others
 # from them. `extrapolates` is TRUE where the curve is a formula in time, which
 # holds beyond the training follow-up; a step function ends there.
+# `rate_scale` is TRUE where the risk score is a rate, which acts on time as a
+# factor; the other scores act on its logarithm as a sum.
 SURVIVAL_PARTS <- list(
   GLMNET = list(
     native = "risk_score",
@@ -17,6 +19,7 @@ SURVIVAL_PARTS <- list(
   CART = list(
     native = "risk_score",
     extrapolates = FALSE,
+    rate_scale = TRUE,
     risk_score = "event rate of the leaf relative to the whole sample",
     survival = "Efron estimate of the baseline hazard, scaled by the relative event rate"
   ),

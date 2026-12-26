@@ -147,6 +147,8 @@ one_fit <- list(
 )
 # Isotonic fits one feature; NNLS takes numeric features only.
 one_fit_features <- list(Isotonic = "V3", NNLS = paste0("V", 1:5))
+# These predict without the package that fits them.
+one_fit_no_backend <- c("GLM", "Isotonic", "NNLS")
 
 test_that("one fit is declared for every supervised algorithm", {
   # `test_Survival.R` fits the algorithms that perform survival only.
@@ -176,10 +178,21 @@ for (algorithm in names(one_fit)) {
       verbosity = 0L
     )
     expect_s7_class(mod, Regression)
-    expect_equal(
-      predict(mod, features(test), verbosity = 0L),
-      mod@predicted_test
+    # A session that reads the model from a file has not loaded the backend, and
+    # `predict()` finds its method only once it is loaded.
+    loaded <- character()
+    with_mocked_bindings(
+      predicted <- predict(mod, features(test), verbosity = 0L),
+      check_dependencies = function(...) {
+        loaded <<- c(loaded, ...)
+        rtemis.core::check_dependencies(...)
+      }
     )
+    expect_equal(predicted, mod@predicted_test)
+    # The last backend predicts: LightRuleFit's rules come from the first.
+    if (!algorithm %in% one_fit_no_backend) {
+      expect_true(all(utils::tail(backends, 1L) %in% loaded))
+    }
   })
 }
 
@@ -3609,6 +3622,38 @@ test_that("se() BART Regression returns one standard error per case", {
   expect_true(all(se_bart > 0))
 })
 
+## {BART}[predict]<Regression> Read from a file ----
+# Unserializing sets the external pointers of the trees to null, as reading a
+# file or receiving the model from a worker does.
+test_that("a BART model read from a file predicts as the original does", {
+  skip_if_not_installed("stochtree")
+  for (model in list(mod_r_bart, mod_c_bart)) {
+    newdata <- features(
+      if (model@type == "Regression") datr_test else datc2_test
+    )
+    reread <- unserialize(serialize(model, NULL))
+    expect_identical(
+      get("forest_container_ptr", reread@model[["mean_forests"]]),
+      methods::new("externalptr")
+    )
+    expect_identical(predict(reread, newdata), predict(model, newdata))
+    # The trees are restored once for the session.
+    reread@model[["rtemis_state"]] <- NULL
+    expect_identical(predict(reread, newdata), predict(model, newdata))
+  }
+  reread <- unserialize(serialize(mod_r_bart, NULL))
+  expect_identical(
+    se(reread, features(datr_test)),
+    se(mod_r_bart, features(datr_test))
+  )
+  reread <- unserialize(serialize(mod_r_bart, NULL))
+  reread@model[["rtemis_state"]] <- NULL
+  expect_error(
+    predict(reread, features(datr_test)),
+    "must hold a copy of its trees"
+  )
+})
+
 ## {BART}[varimp]<Regression> ----
 # Split counts are summed back onto the feature each design column came from,
 # so a factor expanded across several design columns still contributes exactly
@@ -4354,13 +4399,10 @@ test_that("predict() ClassificationRes gives binary and multiclass one shape", {
 # --- Calibration ----------------------------------------------------------------------------------
 ## {LightRF}[calibrate]<Classification> ----
 # Calibrate mod_c_lightrf trained above
-model <- mod_c_lightrf
-predicted_probabilities <- model[["predicted_prob_training"]]
-true_labels <- model[["y_training"]]
 mod_c_lightrf_cal <- calibrate(
   mod_c_lightrf,
-  predicted_probabilities = mod_c_lightrf[["predicted_prob_training"]],
-  true_labels = mod_c_lightrf[["y_training"]]
+  predicted_probabilities = mod_c_lightrf[["predicted_prob_test"]],
+  true_labels = mod_c_lightrf[["y_test"]]
 )
 test_that("calibrate() succeeds on Classification", {
   expect_s7_class(mod_c_lightrf_cal, CalibratedClassification)
@@ -4371,8 +4413,13 @@ newdata <- features(datc2_test)
 predicted_prob_test_cal <- predict(mod_c_lightrf_cal, newdata = newdata)
 test_that("predict() CalibratedClassification succeeds", {
   expect_identical(
-    mod_c_lightrf_cal@predicted_prob_test_calibrated,
-    predicted_prob_test_cal
+    predicted_prob_test_cal,
+    predict(
+      mod_c_lightrf_cal@calibration_model,
+      data.frame(
+        predicted_probabilities = mod_c_lightrf@predicted_prob_test[, 1L]
+      )
+    )
   )
 })
 

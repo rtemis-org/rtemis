@@ -183,6 +183,7 @@ method(predict_super, class_spls) <- function(
   execution_config = NULL,
   verbosity = 0L
 ) {
+  check_dependencies("spls")
   predict(model, newx = as.matrix(newdata), type = "fit")[, 1L]
 } # /rtemis::predict_super.class_spls
 
@@ -203,10 +204,14 @@ method(predict_super, class_splsda) <- function(
   execution_config = NULL,
   verbosity = 0L
 ) {
+  check_dependencies("spls")
   scores <- spls_scores(model, as.matrix(newdata))
   predicted_prob <- if (model[["classifier"]] == "lda") {
+    # The classifier is a fit of 'MASS', or of 'nnet' below.
+    check_dependencies("MASS")
     predict(model[["class.fit"]], newdata = scores)[["posterior"]]
   } else if (model[["ngroups"]] > 2L) {
+    check_dependencies("nnet")
     predict(model[["class.fit"]], newdata = scores, type = "probs")
   } else {
     # splsda codes the second level as 1, so the binomial glm already returns

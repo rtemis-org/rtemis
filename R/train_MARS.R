@@ -265,6 +265,7 @@ method(predict_super, class_earth) <- function(
   execution_config = NULL,
   verbosity = 0L
 ) {
+  check_dependencies("earth")
   newx <- mars_matrix(newdata)
   if (type == "Classification") {
     predicted_prob <- predict(model, newdata = newx, type = "response")

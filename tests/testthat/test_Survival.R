@@ -734,6 +734,156 @@ test_that("tuning a survival model minimizes the integrated Brier score", {
   expect_identical(model@hyperparameters[["cp"]], 0.001)
 })
 
+# %% Calibration ----
+dat_calibration <- survival_data(120L, seed = 11L)
+
+test_that("calibrate() fits an AFT model on the risk scores of new cases", {
+  model <- train_survival(dat_train, "CART", dat_test = dat_test)
+  cal <- calibrate(model, calibration = dat_calibration, verbosity = 0L)
+  expect_s7_class(cal, CalibratedSurvival)
+  expect_identical(cal@calibrator, "AFT")
+  expect_identical(cal@n_calibration, 120L)
+  # The event rate that CART predicts enters as its logarithm, and the
+  # calibrated curves are at the times of the model.
+  table <- data.table::data.table(
+    risk_score = log(predict(model, features(dat_calibration))@risk_score),
+    survival = outcome(dat_calibration)
+  )
+  attr(table[["survival"]], "times") <- model@predicted_training@times
+  by_hand <- train_survival(table, "AFT")
+  expected <- predict(
+    by_hand,
+    data.frame(risk_score = log(model@predicted_test@risk_score))
+  )
+  expect_equal(cal@predicted_test_calibrated, expected)
+  expect_equal(predict(cal, features(dat_test)), expected)
+  expect_identical(expected@times, model@predicted_test@times)
+  expect_equal(
+    get_metrics(cal, "test", calibrated = TRUE)@metrics,
+    survival_metrics(outcome(dat_test), expected, outcome(dat_train))@metrics
+  )
+  record <- to_json(cal)
+  expect_identical(record[["calibrator"]], "AFT")
+  expect_identical(record[["n_calibration"]], 120L)
+  text <- repr(cal, output_type = "plain")
+  expect_match(text, "on 120 cases")
+  expect_match(text, "Pre => Post Calibration")
+})
+
+test_that("calibration improves survival predictions that ignore the shape of time", {
+  # The scale of the time distribution is set far from the one of the data.
+  skip_if_not_installed("xgboost")
+  model <- train_survival(
+    survival_data(400L, seed = 21L),
+    "XGBoost",
+    hyperparameters = setup_XGBoost(
+      force_nrounds = 20L,
+      max_depth = 2L,
+      aft_loss_distribution_scale = 5
+    ),
+    dat_test = survival_data(400L, seed = 22L)
+  )
+  cal <- calibrate(
+    model,
+    calibration = survival_data(400L, seed = 23L),
+    verbosity = 0L
+  )
+  brier <- function(calibrated) {
+    get_metrics(cal, "test", calibrated)@metrics[["integrated_brier_score"]]
+  }
+  expect_lt(brier(TRUE), brier(FALSE))
+})
+
+test_that("calibrate() refuses survival cases it cannot fit on", {
+  model <- train_survival(dat_train, "CART", dat_test = dat_test)
+  refused <- function(pattern, ...) {
+    expect_error(calibrate(model, ..., verbosity = 0L), pattern)
+  }
+  refused("none was given")
+  refused("was not trained on", calibration = dat_train)
+  refused(
+    "received `true_labels`",
+    calibration = dat_calibration,
+    true_labels = 1
+  )
+  censored <- dat_calibration[
+    survival_event(outcome(dat_calibration)) == 0,
+  ]
+  refused("at least one event", calibration = censored)
+  refused(
+    "days",
+    calibration = survival_data(120L, seed = 11L, unit = "days")
+  )
+  cal <- calibrate(model, calibration = dat_test, verbosity = 0L)
+  expect_true(cal@calibrated_on_test)
+  expect_null(cal@predicted_test_calibrated)
+  expect_error(
+    get_metrics(cal, "test", calibrated = TRUE),
+    "fitted on the test cases"
+  )
+  expect_error(
+    calibrate(cal, calibration = dat_calibration, verbosity = 0L),
+    "must be an uncalibrated model"
+  )
+})
+
+test_that("a resampled survival model is calibrated in each resample", {
+  model <- train_survival(
+    dat_train,
+    "CART",
+    outer_resampling_config = setup_KFold(n_resamples = 3L, seed = 1L)
+  )
+  cal <- calibrate(
+    model,
+    resampler_config = setup_KFold(n_resamples = 3L, seed = 1L),
+    verbosity = 0L
+  )
+  expect_s7_class(cal, CalibratedSurvivalRes)
+  test <- get_metrics(cal, "test", calibrated = TRUE)
+  expect_length(test@res_metrics, 3L)
+  expect_identical(
+    sum(lengths(lapply(cal@predicted_test_calibrated, \(p) p@risk_score))),
+    nrow(dat_train)
+  )
+  # Each resample's curves are scored against the outcomes in the same order.
+  for (i in seq_along(model@models)) {
+    folds <- cal@calibration_models[[i]]
+    expect_equal(
+      test@res_metrics[[i]]@metrics,
+      survival_metrics(
+        survival_outcome(
+          unlist(lapply(unname(folds@y_test), survival_time)),
+          unlist(lapply(unname(folds@y_test), survival_event)),
+          time_unit = "months"
+        ),
+        cal@predicted_test_calibrated[[i]],
+        model@models[[i]]@y_training
+      )@metrics
+    )
+  }
+  predicted <- predict(cal, features(dat_test))
+  expect_identical(predicted@n_models, 3L)
+  expect_identical(nrow(predicted@survival), nrow(dat_test))
+  expect_match(repr(cal, output_type = "plain"), "Pre => Post")
+  expect_identical(
+    get_predictions(cal, "test", calibrated = TRUE)[, .N],
+    nrow(dat_train)
+  )
+})
+
+for (algorithm in survival_algorithms) {
+  test_that(paste("calibrate() takes a", algorithm, "survival model"), {
+    skip_on_cran()
+    skip_if_no_backend(algorithm)
+    model <- train_survival(dat_train, algorithm, dat_test = dat_test)
+    cal <- calibrate(model, calibration = dat_calibration, verbosity = 0L)
+    predicted <- predict(cal, features(dat_test), times = c(2, 5))
+    expect_identical(dim(predicted@survival), c(nrow(dat_test), 2L))
+    expect_false(anyNA(predicted@survival))
+  })
+}
+
+
 # %% Refusals ----
 test_that("unsupported survival runs name what is supported", {
   expect_error(
@@ -758,8 +908,7 @@ test_that("unsupported survival runs name what is supported", {
     \() review(model),
     \() writeup(model),
     \() explain(model, features(dat_test)),
-    \() conformal(model, dat_test),
-    \() calibrate(model)
+    \() conformal(model, dat_test)
   )) {
     expect_error(refused(), "supports .*, not survival")
   }

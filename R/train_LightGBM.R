@@ -146,6 +146,7 @@ method(predict_super, class_lgb.Booster) <- function(
   execution_config = NULL,
   verbosity = 0L
 ) {
+  check_dependencies("lightgbm")
   check_inherits(model, "lgb.Booster")
   check_inherits(newdata, "data.frame")
 

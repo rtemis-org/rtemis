@@ -229,6 +229,7 @@ method(predict_super, class_svm) <- function(
   execution_config = NULL,
   verbosity = 0L
 ) {
+  check_dependencies("e1071")
   if (type == "Classification") {
     # e1071 orders the probability columns by first appearance of each class in
     # the training data, so columns are selected by level name.

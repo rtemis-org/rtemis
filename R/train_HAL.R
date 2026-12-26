@@ -435,6 +435,7 @@ method(predict_super, class_hal9001) <- function(
   execution_config = NULL,
   verbosity = 0L
 ) {
+  check_dependencies("hal9001")
   # A binomial fit returns P(y == 1), which training coded as the second
   # factor level -- the probability rtemis expects for binary outcomes. Both
   # families return a plain vector, because lambda is a single selected value.

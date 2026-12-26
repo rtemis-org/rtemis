@@ -6,21 +6,41 @@
 #' Resolve the requested calibrator
 #'
 #' NULL means the caller expressed no preference and gets the default
-#' calibrator. Any `Hyperparameters` object is accepted, but only a monotonic
-#' algorithm is a safe calibration map -- see `calibration_algorithms`.
+#' calibrator of the task. Any `Hyperparameters` object is accepted, but only a
+#' monotonic algorithm keeps the ranking of the cases -- see
+#' `calibration_algorithms`.
+#'
+#' Inverse frequency weighting is refused: it fits the calibrator to other class
+#' frequencies than those of the calibration cases, which are what a calibrated
+#' probability states.
 #'
 #' @param hyperparameters Optional `Hyperparameters` object.
+#' @param default `Hyperparameters` object: Calibrator used for NULL.
 #'
 #' @return `Hyperparameters` object.
 #'
 #' @author EDG
 #' @keywords internal
 #' @noRd
-calibration_hyperparameters <- function(hyperparameters) {
+calibration_hyperparameters <- function(hyperparameters, default) {
   if (is.null(hyperparameters)) {
-    return(setup_Isotonic())
+    return(default)
+  }
+  if (is.data.frame(hyperparameters)) {
+    rtemis.core::abort(
+      "`hyperparameters` must be a `Hyperparameters` object, not a data set.\n",
+      "Pass the calibration cases by name: `calibrate(x, calibration = dat)`.",
+      class = c("rtemis_type_error", "rtemis_input_error")
+    )
   }
   check_is_S7(hyperparameters, Hyperparameters)
+  if (isTRUE(hyperparameters[["ifw"]])) {
+    rtemis.core::abort(
+      "`ifw` must be FALSE for a calibrator. IFW changes the class frequencies ",
+      "that the calibrated probabilities are to match.",
+      class = c("rtemis_value_error", "rtemis_input_error")
+    )
+  }
   hyperparameters
 } # /rtemis::calibration_hyperparameters
 
@@ -45,217 +65,642 @@ calibration_execution <- function(execution_config) {
 } # /rtemis::calibration_execution
 
 
-# %% calibrate.Classification ----
-#' Calibrate Binary Classification Models
+# %% check_calibration_model ----
+#' Refuse a model that cannot be calibrated
 #'
-#' @description
-#' The goal of calibration is to adjust the predicted probabilities of a binary classification
-#' model so that they better reflect the true probabilities (i.e. empirical risk) of the positive
-#' class.
+#' @param x `Supervised` or `SupervisedRes` object.
+#' @param ... Arguments no method of `calibrate()` takes.
 #'
-#' @details
-#' The calibration model is trained on data other than the classification model's training
-#' data.
-#'
-#' @param x `Classification` object.
-#' @param predicted_probabilities Numeric vector \[0, 1\]: Predicted
-#'   probabilities of the positive class, one per case. `@predicted_prob_*`
-#'   holds them as a one-column matrix, so pass `positive_prob()` of it or
-#'   index the column.
-#' @param true_labels Factor: True class labels.
-#' @param hyperparameters Optional `Hyperparameters` object: Setup using one of
-#' `setup_*` functions. NULL uses [setup_Isotonic].
-#' @param execution_config Optional `ExecutionConfig` object: Config the
-#' calibration model is trained under. NULL trains it serially.
-#' @param verbosity Integer: Verbosity level.
-#' @param ... Not used
-#'
-#' @return `CalibratedClassification` object.
+#' @return `x`, invisibly.
 #'
 #' @author EDG
 #' @keywords internal
 #' @noRd
-#'
-#' @examples
-#' datc2 <- data.frame(
-#'   gn = factor(sample(c("alpha", "beta", "gamma"), 100, replace = TRUE)),
-#'   iris[51:150, ]
-#' )
-#' res <- resample(datc2)
-#' datc2[["Species"]] <- factor(datc2[["Species"]])
-#' datc2_train <- datc2[res[[1]], ]
-#' datc2_test <- datc2[-res[[1]], ]
-#' mod_c_glm <- train(
-#'   x = datc2_train,
-#'   dat_test = datc2_test,
-#'   hyperparameters = setup_GLM()
-#' )
-#' mod_c_glm_cal <- calibrate(
-#'   mod_c_glm,
-#'   predicted_probabilities = mod_c_glm[["predicted_prob_training"]][, 1L],
-#'   true_labels = mod_c_glm[["y_training"]]
-#' )
-#' mod_c_glm_cal
-method(calibrate, Classification) <- function(
-  x,
-  predicted_probabilities,
-  true_labels,
-  hyperparameters = NULL,
-  execution_config = NULL,
-  verbosity = 1L,
-  ...
-) {
-  # Check inputs
-  hyperparameters <- calibration_hyperparameters(hyperparameters)
-  execution_config <- calibration_execution(execution_config)
-  predicted_probabilities <- positive_prob(predicted_probabilities)
-  check_float01inc(predicted_probabilities)
-  check_inherits(true_labels, "factor")
-
-  # Training data is whatever is passed by user
-  dat <- data.table(predicted_probabilities, true_labels)
-  # Test data is taken from mod, if available
-  if (!is.null(x@y_test) && !is.null(x@predicted_prob_test)) {
-    dat_test <- data.table(
-      predicted_probabilities = positive_prob(x@predicted_prob_test),
-      true_labels = x@y_test
+check_calibration_model <- function(x, ...) {
+  if (...length() > 0L) {
+    given <- ...names() %||% rep("", ...length())
+    rtemis.core::abort(
+      "Every argument of `calibrate()` must be one that it takes for a ",
+      S7_class(x)@name,
+      " model; received ",
+      toString(ifelse(
+        nzchar(given),
+        paste0("`", given, "`"),
+        "an argument without a name"
+      )),
+      ".",
+      class = c("rtemis_value_error", "rtemis_input_error")
     )
-  } else {
-    dat_test <- NULL
   }
-  # Calibration model
+  if (prop_exists(x, "calibrator")) {
+    rtemis.core::abort(
+      "`x` must be an uncalibrated model, not a `",
+      S7_class(x)@name,
+      "`.\nCalibrate the model that `train()` returned.",
+      class = c("rtemis_type_error", "rtemis_input_error")
+    )
+  }
+  if (identical(x@type, "Classification")) {
+    y <- if (S7_inherits(x, SupervisedRes)) {
+      x@models[[1L]]@y_training
+    } else {
+      x@y_training
+    }
+    if (nlevels(y) != 2L) {
+      rtemis.core::abort(
+        "`calibrate()` supports binary classification; the outcome of `x` has ",
+        nlevels(y),
+        " classes.",
+        class = c("rtemis_unsupported_error", "rtemis_input_error")
+      )
+    }
+  }
+  invisible(x)
+} # /rtemis::check_calibration_model
+
+
+# %% check_calibration_outcome ----
+#' Require an outcome a calibrator can be fitted on
+#'
+#' @param x `Classification` or `Survival` object: Model to calibrate.
+#' @param y Factor or `survival_outcome` vector: Outcomes of the calibration
+#' cases.
+#' @param what Character: Name of the outcome in messages, in backticks.
+#'
+#' @return NULL, invisibly.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+check_calibration_outcome <- function(x, y, what) {
+  survival <- S7_inherits(x, Survival)
+  if (survival) {
+    check_is_survival_outcome(y, gsub("`", "", what, fixed = TRUE))
+    check_same_time_unit(y, x@y_training, what, "the training set of `x`")
+  } else {
+    check_inherits(y, "factor")
+    classes <- levels(x@y_training)
+    if (!identical(levels(y), classes)) {
+      rtemis.core::abort(
+        what,
+        " must have the levels of the training outcome in the same order, ",
+        toString(paste0("\"", classes, "\"")),
+        "; received ",
+        toString(paste0("\"", levels(y), "\"")),
+        ".\nThe second level is the positive class.",
+        class = c("rtemis_value_error", "rtemis_input_error")
+      )
+    }
+  }
+  missing_cases <- sum(is.na(y))
+  if (missing_cases > 0L) {
+    rtemis.core::abort(
+      what,
+      " must have no missing values; ",
+      missing_cases,
+      " of ",
+      length(y),
+      " cases have one.",
+      class = c("rtemis_missing_data", "rtemis_data_error")
+    )
+  }
+  if (survival) {
+    if (!any(survival_event(y) == 1)) {
+      rtemis.core::abort(
+        what,
+        " must include at least one event; all ",
+        length(y),
+        " cases are censored.",
+        class = c("rtemis_value_error", "rtemis_data_error")
+      )
+    }
+  } else if (length(unique(y)) < 2L) {
+    rtemis.core::abort(
+      what,
+      " must include cases of both classes; all ",
+      length(y),
+      " are \"",
+      as.character(y[1L]),
+      "\".",
+      class = c("rtemis_value_error", "rtemis_data_error")
+    )
+  }
+  invisible(NULL)
+} # /rtemis::check_calibration_outcome
+
+
+# %% calibration_scores ----
+#' The stored scores a calibrator maps
+#'
+#' @param x `Classification` or `Survival` object.
+#' @param sample Character: "training", "validation", or "test".
+#'
+#' @return Numeric vector: Probabilities of the positive class or risk scores,
+#' one per case; NULL where the sample is not stored.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+calibration_scores <- function(x, sample) {
+  if (S7_inherits(x, Survival)) {
+    predicted <- prop(x, paste0("predicted_", sample))
+    if (!is.null(predicted)) calibration_risk(predicted)
+  } else {
+    positive_prob(prop(x, paste0("predicted_prob_", sample)))
+  }
+} # /rtemis::calibration_scores
+
+
+# %% calibration_risk ----
+#' Risk scores on the scale a survival calibrator is fitted on
+#'
+#' A calibrator such as an accelerated failure time model is linear in the
+#' score on the scale of log time. A score that is a rate therefore enters as
+#' its logarithm.
+#'
+#' @param predicted `SurvivalPrediction` object of the model to calibrate.
+#'
+#' @return Numeric vector, one value per case, in the order of the risk scores.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+calibration_risk <- function(predicted) {
+  if (isTRUE(SURVIVAL_PARTS[[predicted@algorithm]][["rate_scale"]])) {
+    log(predicted@risk_score)
+  } else {
+    predicted@risk_score
+  }
+} # /rtemis::calibration_risk
+
+
+# %% is_stored_sample ----
+#' Whether calibration cases are a sample stored on the model
+#'
+#' Compared on the outcomes and the scores in order, so it holds for a data set
+#' and for a pair of vectors. The same cases in another order, and a part of
+#' them, are not recognized.
+#'
+#' @param x `Classification` or `Survival` object.
+#' @param sample Character: "training" or "test".
+#' @param scores Numeric vector: Scores of the calibration cases.
+#' @param y Factor or survival outcome: Outcomes of the calibration cases.
+#'
+#' @return Logical.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+is_stored_sample <- function(x, sample, scores, y) {
+  stored <- calibration_scores(x, sample)
+  !is.null(stored) &&
+    same_outcomes(y, prop(x, paste0("y_", sample))) &&
+    isTRUE(all.equal(
+      as.numeric(scores),
+      as.numeric(stored),
+      check.attributes = FALSE
+    ))
+} # /rtemis::is_stored_sample
+
+
+# %% same_outcomes ----
+#' Whether two outcomes are equal case by case
+#'
+#' @param x,y Factor or survival outcome.
+#'
+#' @return Logical.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+same_outcomes <- function(x, y) {
+  values <- function(v) {
+    if (is.factor(v)) {
+      as.character(v)
+    } else {
+      list(survival_time(v), as.logical(survival_event(v)))
+    }
+  }
+  !is.null(x) && !is.null(y) && identical(values(x), values(y))
+} # /rtemis::same_outcomes
+
+
+# %% calibration_frame ----
+#' The table a calibrator is trained on
+#'
+#' For a survival model the outcome carries the times of the model's own
+#' predictions, so that the calibrated curves are read at the same times.
+#'
+#' @param x `Classification` or `Survival` object: Model to calibrate.
+#' @param scores Numeric vector: Scores of the cases.
+#' @param y Factor or survival outcome: Outcomes of the cases.
+#'
+#' @return data.table with one score column and the outcome.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+calibration_frame <- function(x, scores, y) {
+  if (S7_inherits(x, Survival)) {
+    y <- new_survival_outcome(
+      survival_time(y),
+      survival_event(y),
+      survival_time_unit(y)
+    )
+    attr(y, "times") <- x@predicted_training@times
+    data.table(risk_score = scores, survival = y)
+  } else {
+    data.table(predicted_probabilities = scores, true_labels = y)
+  }
+} # /rtemis::calibration_frame
+
+
+# %% calibrate_model ----
+#' Fit the calibrator of a single model
+#'
+#' The one path of `calibrate()` for a `Classification` and a `Survival` model.
+#' The calibration cases come as a data set, which the model predicts here, or
+#' as scores with their outcomes.
+#'
+#' A calibrator fitted on the model's own test set leaves that set without
+#' calibrated results: its cases cannot also assess the calibrator.
+#'
+#' @param x `Classification` or `Survival` object.
+#' @param calibration Optional tabular data: Calibration cases.
+#' @param scores Optional Numeric vector: Scores of the calibration cases,
+#' where `calibration` is NULL.
+#' @param y Optional Factor: Outcomes that go with `scores`.
+#' @param y_name Character: Name of `y` in messages, in backticks.
+#' @param hyperparameters `Hyperparameters` object.
+#' @param execution_config Optional `ExecutionConfig` object.
+#' @param verbosity Integer: Verbosity level.
+#'
+#' @return `CalibratedClassification` or `CalibratedSurvival` object.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+calibrate_model <- function(
+  x,
+  calibration = NULL,
+  scores = NULL,
+  y = NULL,
+  y_name = "`true_labels`",
+  hyperparameters,
+  execution_config = NULL,
+  verbosity = 1L
+) {
+  execution_config <- calibration_execution(execution_config)
+  verbosity <- clean_int(verbosity)
+  fingerprint <- NULL
+  if (!is.null(calibration)) {
+    check_inherits(calibration, "data.frame")
+    y <- outcome(calibration)
+    y_name <- "`outcome(calibration)`"
+    check_calibration_outcome(x, y, y_name)
+    predicted <- predict_each_case(
+      x,
+      as.data.frame(features(calibration)),
+      "`calibration`"
+    )
+    scores <- if (S7_inherits(x, Survival)) {
+      calibration_risk(predicted)
+    } else {
+      positive_prob(predicted)
+    }
+    fingerprint <- data_fingerprint(calibration)
+  } else {
+    check_calibration_outcome(x, y, y_name)
+  }
+  if (is_stored_sample(x, "training", scores, y)) {
+    rtemis.core::abort(
+      "The calibration cases must be cases that `x` was not trained on; these ",
+      "are its training set.\nA model fits its training cases more closely ",
+      "than new ones, and a calibrator fitted on them corrects too little.",
+      class = c("rtemis_value_error", "rtemis_input_error")
+    )
+  }
+  on_test <- is_stored_sample(x, "test", scores, y)
+  dat_test <- if (!on_test && !is.null(x@y_test)) {
+    calibration_frame(x, calibration_scores(x, "test"), x@y_test)
+  }
   if (verbosity > 0L) {
     msg(
       fmt("<>", col = col_calibrator, bold = TRUE),
       "Calibrating",
       x@algorithm,
-      "classification..."
+      paste0(tolower(x@type), "...")
     )
+    if (on_test) {
+      msg(
+        "The calibration cases are the test set of `x`. They cannot assess",
+        "the calibrator, so the result has no calibrated test metrics."
+      )
+    }
   }
   cal_model <- train(
-    dat,
+    calibration_frame(x, scores, y),
     dat_test = dat_test,
     hyperparameters = hyperparameters,
     execution_config = execution_config,
     verbosity = verbosity
   )
-
-  mod_cal <- CalibratedClassification(x, cal_model)
-  if (verbosity > 0L) {
-    message()
-    print(mod_cal)
-    message()
+  calibrated <- if (S7_inherits(x, Survival)) {
+    CalibratedSurvival
+  } else {
+    CalibratedClassification
   }
-  if (verbosity > 0L) {
-    msg(fmt("</>", col = col_calibrator, bold = TRUE), "Calibration done.")
-  }
-  mod_cal
-} # /rtemis::calibrate
+  calibration_outro(
+    calibrated(
+      x,
+      cal_model,
+      calibration_fingerprint = fingerprint,
+      calibrated_on_test = on_test
+    ),
+    verbosity
+  )
+} # /rtemis::calibrate_model
 
 
-# %% calibrate.ClassificationRes ----
-#' Calibrate Resampled Classification Models
+# %% calibrate_resampled ----
+#' Fit the calibrators of a resampled model
 #'
-#' @param x `ClassificationRes` object.
-#' @param hyperparameters Optional `Hyperparameters` object: Setup using one of
-#' `setup_*` functions. NULL uses [setup_Isotonic].
-#' @param resampler_config `ResamplerConfig` object: Configuration for resampling during calibration model training.
-#' @param execution_config Optional `ExecutionConfig` object: Config the
-#' calibration models are trained under. NULL trains them serially.
-#' @param train_verbosity Integer: Verbosity level for training calibration models.
+#' Each model is calibrated on its own test predictions, by a resampled
+#' calibrator, so that each case is calibrated by fits that did not use it.
+#'
+#' @param x `ClassificationRes` or `SurvivalRes` object.
+#' @param calibration Must be NULL.
+#' @param hyperparameters `Hyperparameters` object.
+#' @param resampler_config `ResamplerConfig` object.
+#' @param execution_config Optional `ExecutionConfig` object.
+#' @param train_verbosity Integer: Verbosity level of the calibrators' training.
 #' @param verbosity Integer: Verbosity level.
-#' @param ... Not used
 #'
-#' @return `CalibratedClassificationRes` object.
+#' @return `CalibratedClassificationRes` or `CalibratedSurvivalRes` object.
+#'
 #' @author EDG
 #' @keywords internal
 #' @noRd
-method(calibrate, ClassificationRes) <- function(
+calibrate_resampled <- function(
   x,
-  hyperparameters = NULL,
-  resampler_config = setup_KFold(
-    n_resamples = 5L
-  ),
+  calibration = NULL,
+  hyperparameters,
+  resampler_config,
   execution_config = NULL,
   train_verbosity = 0L,
-  verbosity = 1L,
-  ...
+  verbosity = 1L
 ) {
-  # Check inputs
-  hyperparameters <- calibration_hyperparameters(hyperparameters)
-  execution_config <- calibration_execution(execution_config)
-  check_is_S7(resampler_config, ResamplerConfig)
-  verbosity <- clean_int(verbosity)
-
-  # Check IFW is FALSE
-  if (isTRUE(hyperparameters[["ifw"]])) {
+  if (!is.null(calibration)) {
     rtemis.core::abort(
-      "IFW must be FALSE for proper calibration.",
+      "`calibration` must be NULL for a resampled model. Each of its models is ",
+      "calibrated on its own test predictions.",
       class = c("rtemis_value_error", "rtemis_input_error")
     )
   }
-
-  # Calibration models
+  execution_config <- calibration_execution(execution_config)
+  check_is_S7(resampler_config, ResamplerConfig)
+  verbosity <- clean_int(verbosity)
   if (verbosity > 0L) {
     msg(
       fmt("<>", col = col_calibrator, bold = TRUE),
       "Calibrating",
       x@algorithm,
-      "resampled classification..."
+      "resampled",
+      paste0(tolower(x@type), "...")
     )
   }
-  calmods <- lapply(
-    x@models,
-    function(mod) {
-      dat <- data.table(
-        predicted_probabilities = positive_prob(mod@predicted_prob_test),
-        true_labels = mod@y_test
-      )
-      train(
-        dat,
-        hyperparameters = hyperparameters,
-        outer_resampling_config = resampler_config,
-        execution_config = execution_config,
-        verbosity = train_verbosity
-      )
-    }
-  )
+  calmods <- lapply(x@models, function(mod) {
+    train(
+      calibration_frame(mod, calibration_scores(mod, "test"), mod@y_test),
+      hyperparameters = hyperparameters,
+      outer_resampling_config = resampler_config,
+      execution_config = execution_config,
+      verbosity = train_verbosity
+    )
+  })
   names(calmods) <- names(x@models)
-
-  # CalibratedClassificationRes
-  modres_cal <- CalibratedClassificationRes(x, calmods)
-
-  # Outro ----
-  if (verbosity > 0L) {
-    message()
-    print(modres_cal)
-    message()
+  calibrated <- if (S7_inherits(x, SurvivalRes)) {
+    CalibratedSurvivalRes
+  } else {
+    CalibratedClassificationRes
   }
+  calibration_outro(calibrated(x, calmods), verbosity)
+} # /rtemis::calibrate_resampled
+
+
+# %% calibration_outro ----
+# Print a calibrated model at the end of `calibrate()` and return it.
+calibration_outro <- function(x, verbosity) {
   if (verbosity > 0L) {
+    message()
+    print(x)
+    message()
     msg(fmt("</>", col = col_calibrator, bold = TRUE), "Calibration done.")
   }
-  modres_cal
+  x
+} # /rtemis::calibration_outro
+
+
+# %% calibrate.Classification ----
+# The calibration cases are `calibration`, or the pair `predicted_probabilities`
+# and `true_labels`, whose order and origin cannot be checked.
+method(calibrate, Classification) <- function(
+  x,
+  hyperparameters = NULL,
+  execution_config = NULL,
+  verbosity = 1L,
+  calibration = NULL,
+  ...,
+  predicted_probabilities = NULL,
+  true_labels = NULL
+) {
+  check_calibration_model(x, ...)
+  hyperparameters <- calibration_hyperparameters(
+    hyperparameters,
+    setup_Isotonic()
+  )
+  pair <- !is.null(predicted_probabilities) || !is.null(true_labels)
+  if (is.null(calibration) != pair) {
+    rtemis.core::abort(
+      "The calibration cases must be given once: `calibration`, a data set ",
+      "with the predictors and the outcome, or both `predicted_probabilities` ",
+      "and `true_labels`; received ",
+      if (pair) "both forms" else "neither",
+      ".",
+      class = c("rtemis_null_input", "rtemis_input_error")
+    )
+  }
+  if (pair) {
+    predicted_probabilities <- check_calibration_pair(
+      predicted_probabilities,
+      true_labels
+    )
+  }
+  calibrate_model(
+    x,
+    calibration = calibration,
+    scores = predicted_probabilities,
+    y = true_labels,
+    hyperparameters = hyperparameters,
+    execution_config = execution_config,
+    verbosity = verbosity
+  )
+} # /rtemis::calibrate.Classification
+
+
+# %% check_calibration_pair ----
+#' Check probabilities supplied with their labels
+#'
+#' @param predicted_probabilities Numeric vector or one-column matrix.
+#' @param true_labels Factor.
+#'
+#' @return Numeric vector: Probability of the positive class of each case.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+check_calibration_pair <- function(predicted_probabilities, true_labels) {
+  if (is.null(predicted_probabilities) || is.null(true_labels)) {
+    rtemis.core::abort(
+      "`predicted_probabilities` and `true_labels` must be given together.",
+      class = c("rtemis_null_input", "rtemis_input_error")
+    )
+  }
+  if (NCOL(predicted_probabilities) != 1L) {
+    rtemis.core::abort(
+      "`predicted_probabilities` must be a vector or a one-column matrix with ",
+      "the probability of the positive class, not a matrix of ",
+      NCOL(predicted_probabilities),
+      " columns.",
+      class = c("rtemis_dim_error", "rtemis_input_error")
+    )
+  }
+  scores <- positive_prob(predicted_probabilities)
+  check_float01inc(scores, arg_name = "predicted_probabilities")
+  if (length(scores) != length(true_labels)) {
+    rtemis.core::abort(
+      "`predicted_probabilities` and `true_labels` must have one value for ",
+      "each case; received ",
+      length(scores),
+      " and ",
+      length(true_labels),
+      ".",
+      class = c("rtemis_length_error", "rtemis_input_error")
+    )
+  }
+  scores
+} # /rtemis::check_calibration_pair
+
+
+# %% calibrate.Survival ----
+method(calibrate, Survival) <- function(
+  x,
+  hyperparameters = NULL,
+  execution_config = NULL,
+  verbosity = 1L,
+  calibration = NULL,
+  ...
+) {
+  check_calibration_model(x, ...)
+  hyperparameters <- calibration_hyperparameters(hyperparameters, setup_AFT())
+  if (is.null(calibration)) {
+    rtemis.core::abort(
+      "`calibration` must be a data set with the predictors and the survival ",
+      "outcome of cases that `x` was not trained on; none was given.",
+      class = c("rtemis_null_input", "rtemis_input_error")
+    )
+  }
+  calibrate_model(
+    x,
+    calibration = calibration,
+    hyperparameters = hyperparameters,
+    execution_config = execution_config,
+    verbosity = verbosity
+  )
+} # /rtemis::calibrate.Survival
+
+
+# %% calibrate.ClassificationRes ----
+method(calibrate, ClassificationRes) <- function(
+  x,
+  hyperparameters = NULL,
+  execution_config = NULL,
+  verbosity = 1L,
+  calibration = NULL,
+  ...,
+  resampler_config = setup_KFold(n_resamples = 5L),
+  train_verbosity = 0L
+) {
+  check_calibration_model(x, ...)
+  calibrate_resampled(
+    x,
+    calibration = calibration,
+    hyperparameters = calibration_hyperparameters(
+      hyperparameters,
+      setup_Isotonic()
+    ),
+    resampler_config = resampler_config,
+    execution_config = execution_config,
+    train_verbosity = train_verbosity,
+    verbosity = verbosity
+  )
 } # /rtemis::calibrate.ClassificationRes
 
 
+# %% calibrate.SurvivalRes ----
+method(calibrate, SurvivalRes) <- function(
+  x,
+  hyperparameters = NULL,
+  execution_config = NULL,
+  verbosity = 1L,
+  calibration = NULL,
+  ...,
+  resampler_config = setup_KFold(n_resamples = 5L),
+  train_verbosity = 0L
+) {
+  check_calibration_model(x, ...)
+  calibrate_resampled(
+    x,
+    calibration = calibration,
+    hyperparameters = calibration_hyperparameters(hyperparameters, setup_AFT()),
+    resampler_config = resampler_config,
+    execution_config = execution_config,
+    train_verbosity = train_verbosity,
+    verbosity = verbosity
+  )
+} # /rtemis::calibrate.SurvivalRes
+
+
 # %% calibrate.Supervised ----
-# A model without class probabilities.
+# A model without class probabilities or a risk score.
 method(calibrate, Supervised) <- function(
   x,
   hyperparameters = NULL,
   execution_config = NULL,
   verbosity = 1L,
+  calibration = NULL,
   ...
 ) {
-  check_task_supported(x@type, "calibrate", supported = "Classification")
+  check_task_supported(
+    x@type,
+    "calibrate",
+    supported = c("Classification", "Survival")
+  )
 } # /rtemis::calibrate.Supervised
 
+
+# %% calibrate.SupervisedRes ----
 method(calibrate, SupervisedRes) <- function(
   x,
   hyperparameters = NULL,
   execution_config = NULL,
   verbosity = 1L,
+  calibration = NULL,
   ...
 ) {
-  check_task_supported(x@type, "calibrate", supported = "Classification")
+  check_task_supported(
+    x@type,
+    "calibrate",
+    supported = c("Classification", "Survival")
+  )
 } # /rtemis::calibrate.SupervisedRes

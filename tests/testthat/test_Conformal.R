@@ -573,6 +573,16 @@ test_that("a test split that fitted the probability calibrator is refused", {
     conformal(calibrated, .features(x[301:400, ]), verbosity = 0L),
     "fitted on this model's test split"
   )
+  # The same cases supplied as data are refused as well.
+  expect_error(
+    conformal(
+      calibrated,
+      .features(x[301:400, ]),
+      calibration = x[201:300, ],
+      verbosity = 0L
+    ),
+    "fitted on the cases of `calibration`"
+  )
   # And supplying untouched calibration data is the way through.
   expect_no_error(
     conformal(

@@ -45,6 +45,7 @@ bart_is_binary <- function(model) {
 #' @keywords internal
 #' @noRd
 bart_posterior <- function(model, newdata) {
+  restore_bart(model)
   predict(
     model,
     X = as.data.frame(newdata),
@@ -53,6 +54,77 @@ bart_posterior <- function(model, newdata) {
     scale = if (bart_is_binary(model)) "probability" else "linear"
   )
 } # /rtemis::bart_posterior
+
+
+# %% bart_state ----
+#' The trees of a BART model as a raw vector
+#'
+#' The sampled forests are held behind external pointers, which `saveRDS()` and
+#' the return from a worker process set to null. The fitted model keeps this
+#' copy, from which `restore_bart()` rebuilds them.
+#'
+#' @param model `bartmodel` model.
+#'
+#' @return Raw vector: Compressed JSON of the model.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+bart_state <- function(model) {
+  memCompress(
+    charToRaw(stochtree::saveBARTModelToJsonString(model)),
+    type = "gzip"
+  )
+} # /rtemis::bart_state
+
+
+# %% restore_bart ----
+#' Rebuild the trees of a BART model read from a file or returned by a worker
+#'
+#' The forests are environments, so the pointers are replaced in place and one
+#' call serves the rest of the session. A model whose pointers are valid is left
+#' as it is.
+#'
+#' @param model `bartmodel` model.
+#'
+#' @return `model`, invisibly.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+restore_bart <- function(model) {
+  check_dependencies("stochtree")
+  pointer <- "forest_container_ptr"
+  forests <- intersect(c("mean_forests", "variance_forests"), names(model))
+  is_null_pointer <- function(name) {
+    identical(
+      get(pointer, envir = model[[name]]),
+      methods::new("externalptr")
+    )
+  }
+  if (!any(vapply(forests, is_null_pointer, logical(1L)))) {
+    return(invisible(model))
+  }
+  state <- model[["rtemis_state"]]
+  if (is.null(state)) {
+    rtemis.core::abort(
+      "The BART model must hold a copy of its trees, which it was saved ",
+      "without.\nTrain it again.",
+      class = c("rtemis_value_error", "rtemis_input_error")
+    )
+  }
+  restored <- stochtree::createBARTModelFromJsonString(
+    rawToChar(memDecompress(state, type = "gzip"))
+  )
+  for (name in forests) {
+    assign(
+      pointer,
+      get(pointer, envir = restored[[name]]),
+      envir = model[[name]]
+    )
+  }
+  invisible(model)
+} # /rtemis::restore_bart
 
 
 # %% train_.BARTHyperparameters ----
@@ -186,6 +258,10 @@ method(train_, BARTHyperparameters) <- function(
   # matrix back to a feature by position but not by name, and `varimp_super()`
   # receives the model alone, so the names are stashed here.
   model[["rtemis_xnames"]] <- names(features(x))
+  # A model fitted for tuning is discarded in the process that fitted it.
+  if (hyperparameters@tuned != TUNED_STATUS_TUNING) {
+    model[["rtemis_state"]] <- bart_state(model)
+  }
   list(model = model, preprocessor = NULL)
 } # /rtemis::train_.BARTHyperparameters
 
@@ -210,6 +286,7 @@ method(predict_super, class_bartmodel) <- function(
   execution_config = NULL,
   verbosity = 0L
 ) {
+  restore_bart(model)
   report_unseen_to_model(
     newdata,
     model[["train_set_metadata"]][["unordered_unique_levels"]],

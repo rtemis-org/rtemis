@@ -304,18 +304,31 @@ test_that("MonotonicHAL calibration survives degenerate inputs", {
 
 
 # calibrate() calibrator selection ----
+### Three separate data sets ----
+calibration_data <- function(n, seed) {
+  set.seed(seed)
+  x <- data.frame(a = rnorm(n), b = rnorm(n))
+  p <- plogis(1.5 * x[["a"]] - x[["b"]])
+  x[["y"]] <- factor(
+    ifelse(runif(n) < p, "yes", "no"),
+    levels = c("no", "yes")
+  )
+  x
+}
+dat_cal <- calibration_data(150L, seed = 2L)
+dat_cal_test <- calibration_data(150L, seed = 3L)
+mod_cal <- train(
+  calibration_data(150L, seed = 1L),
+  dat_test = dat_cal_test,
+  hyperparameters = setup_GLM(),
+  verbosity = 0L
+)
+
 ## Default ----
 test_that("calibrate() defaults to Isotonic on Classification", {
-  mod <- train(
-    datc2_train,
-    dat_test = datc2_test,
-    hyperparameters = setup_GLM(),
-    verbosity = 0L
-  )
   cal <- calibrate(
-    mod,
-    predicted_probabilities = mod@predicted_prob_training,
-    true_labels = mod@y_training,
+    mod_cal,
+    calibration = dat_cal,
     verbosity = 0L
   )
   expect_s7_class(cal, CalibratedClassification)
@@ -396,16 +409,9 @@ test_that("calibrate() honors an explicit MonotonicHAL request", {
   skip_if_not_installed("hal9001")
   # No substitution in either direction: the caller named an algorithm and the
   # object must report the one that ran.
-  mod <- train(
-    datc2_train,
-    dat_test = datc2_test,
-    hyperparameters = setup_GLM(),
-    verbosity = 0L
-  )
   cal <- calibrate(
-    mod,
-    predicted_probabilities = mod@predicted_prob_training,
-    true_labels = mod@y_training,
+    mod_cal,
+    calibration = dat_cal,
     hyperparameters = setup_MonotonicHAL(seed = 2026L),
     verbosity = 0L
   )
@@ -417,20 +423,13 @@ test_that("calibrate() propagates a calibration fit failure", {
   skip_if_not_installed("hal9001")
   # Calibration does not silently substitute a different algorithm when the
   # requested one fails.
-  mod <- train(
-    datc2_train,
-    dat_test = datc2_test,
-    hyperparameters = setup_GLM(),
-    verbosity = 0L
-  )
   local_mocked_bindings(
     hal_fit = function(...) stop("synthetic backend failure")
   )
   expect_error(
     calibrate(
-      mod,
-      predicted_probabilities = mod@predicted_prob_training,
-      true_labels = mod@y_training,
+      mod_cal,
+      calibration = dat_cal,
       hyperparameters = setup_MonotonicHAL(),
       verbosity = 0L
     ),
@@ -439,16 +438,9 @@ test_that("calibrate() propagates a calibration fit failure", {
 })
 
 test_that("calibrate() honors an explicit Isotonic request", {
-  mod <- train(
-    datc2_train,
-    dat_test = datc2_test,
-    hyperparameters = setup_GLM(),
-    verbosity = 0L
-  )
   cal <- calibrate(
-    mod,
-    predicted_probabilities = mod@predicted_prob_training,
-    true_labels = mod@y_training,
+    mod_cal,
+    calibration = dat_cal,
     hyperparameters = setup_Isotonic(),
     verbosity = 0L
   )
@@ -472,6 +464,239 @@ test_that("calibrate() rejects IFW on ClassificationRes", {
     ),
     "IFW"
   )
+})
+
+
+test_that("calibrate() rejects IFW on Classification", {
+  expect_error(
+    calibrate(
+      mod_cal,
+      setup_LightGBM(ifw = TRUE),
+      calibration = dat_cal,
+      verbosity = 0L
+    ),
+    "`ifw` must be FALSE",
+    class = "rtemis_value_error"
+  )
+})
+
+
+# calibrate() calibration cases ----
+test_that("a data set and its probabilities with labels calibrate alike", {
+  from_data <- calibrate(mod_cal, calibration = dat_cal, verbosity = 0L)
+  prob <- predict(mod_cal, features(dat_cal))
+  from_pair <- calibrate(
+    mod_cal,
+    predicted_probabilities = prob,
+    true_labels = dat_cal[["y"]],
+    verbosity = 0L
+  )
+  # The fit is the one of the calibrator on the two columns.
+  by_hand <- train(
+    data.table(
+      predicted_probabilities = prob[, 1L],
+      true_labels = dat_cal[["y"]]
+    ),
+    hyperparameters = setup_Isotonic(),
+    verbosity = 0L
+  )
+  expected <- predict(
+    by_hand,
+    data.frame(predicted_probabilities = mod_cal@predicted_prob_test[, 1L])
+  )
+  for (cal in list(from_data, from_pair)) {
+    expect_identical(cal@predicted_prob_test_calibrated, expected)
+    expect_identical(predict(cal, features(dat_cal_test)), expected)
+    expect_identical(cal@n_calibration, 150L)
+    expect_false(cal@calibrated_on_test)
+  }
+  # Vectors have no origin to record.
+  expect_identical(
+    from_data@calibration_fingerprint@hash,
+    data_fingerprint(dat_cal)@hash
+  )
+  expect_null(from_pair@calibration_fingerprint)
+  record <- to_json(from_data)
+  expect_identical(record[["n_calibration"]], 150L)
+  expect_false(record[["calibrated_on_test"]])
+  expect_false(is.null(record[["calibration_fingerprint"]]))
+  expect_match(
+    repr(from_data, output_type = "plain"),
+    "Calibrated using .* on 150 cases"
+  )
+})
+
+test_that("calibrate() refuses calibration cases it cannot match to the model", {
+  prob <- predict(mod_cal, features(dat_cal))[, 1L]
+  y <- dat_cal[["y"]]
+  refused <- function(pattern, ...) {
+    expect_error(calibrate(mod_cal, ..., verbosity = 0L), pattern)
+  }
+  refused("received neither")
+  refused(
+    "received both forms",
+    calibration = dat_cal,
+    predicted_probabilities = prob,
+    true_labels = y
+  )
+  refused("given together", predicted_probabilities = prob)
+  refused("given together", true_labels = y)
+  # Recycling and a reversed order of the classes would fit another map.
+  refused(
+    "one value for each case; received 50 and 150",
+    predicted_probabilities = prob[1:50],
+    true_labels = y
+  )
+  refused(
+    "one value for each case; received 1 and 150",
+    predicted_probabilities = 0.5,
+    true_labels = y
+  )
+  reversed <- factor(y, levels = c("yes", "no"))
+  refused(
+    "must have the levels of the training outcome",
+    predicted_probabilities = prob,
+    true_labels = reversed
+  )
+  refused(
+    "must have the levels of the training outcome",
+    calibration = transform(dat_cal, y = reversed)
+  )
+  refused(
+    "one-column matrix",
+    predicted_probabilities = cbind(1 - prob, prob),
+    true_labels = y
+  )
+  refused(
+    "predicted_probabilities",
+    predicted_probabilities = prob * 2,
+    true_labels = y
+  )
+  refused("cases of both classes", calibration = dat_cal[y == "yes", ])
+  incomplete <- dat_cal
+  incomplete[["y"]][3L] <- NA
+  refused("no missing values", calibration = incomplete)
+  refused("Pass the calibration cases by name", dat_cal)
+  refused("received `calibraton`", calibraton = dat_cal)
+})
+
+test_that("calibrate() refuses the training set", {
+  expect_error(
+    calibrate(
+      mod_cal,
+      calibration = calibration_data(150L, seed = 1L),
+      verbosity = 0L
+    ),
+    "was not trained on"
+  )
+  expect_error(
+    calibrate(
+      mod_cal,
+      predicted_probabilities = mod_cal@predicted_prob_training,
+      true_labels = mod_cal@y_training,
+      verbosity = 0L
+    ),
+    "was not trained on"
+  )
+})
+
+test_that("calibrate() refuses models it has no valid result for", {
+  cal <- calibrate(mod_cal, calibration = dat_cal, verbosity = 0L)
+  expect_error(
+    calibrate(cal, calibration = dat_cal, verbosity = 0L),
+    "must be an uncalibrated model"
+  )
+  multiclass <- train(
+    datc3_train,
+    hyperparameters = setup_CART(),
+    verbosity = 0L
+  )
+  expect_error(
+    calibrate(multiclass, calibration = datc3_test, verbosity = 0L),
+    "the outcome of `x` has 3 classes"
+  )
+  regression <- train(datr_train, hyperparameters = setup_GLM(), verbosity = 0L)
+  expect_error(
+    calibrate(regression, calibration = datr_test, verbosity = 0L),
+    "supports .*, not regression"
+  )
+})
+
+test_that("a calibrator fitted on the test set leaves it without calibrated results", {
+  on_data <- calibrate(mod_cal, calibration = dat_cal_test, verbosity = 0L)
+  on_pair <- calibrate(
+    mod_cal,
+    predicted_probabilities = mod_cal@predicted_prob_test,
+    true_labels = mod_cal@y_test,
+    verbosity = 0L
+  )
+  for (cal in list(on_data, on_pair)) {
+    expect_true(cal@calibrated_on_test)
+    expect_null(cal@metrics_test_calibrated)
+    expect_null(cal@predicted_test_calibrated)
+    expect_null(cal@predicted_prob_test_calibrated)
+    # The uncalibrated results of the test set hold.
+    expect_identical(get_metrics(cal, "test"), mod_cal@metrics_test)
+    expect_error(
+      get_metrics(cal, "test", calibrated = TRUE),
+      "fitted on the test cases"
+    )
+    expect_error(
+      get_predictions(cal, "test", calibrated = TRUE),
+      "fitted on the test cases"
+    )
+    expect_s7_class(
+      get_metrics(cal, "training", calibrated = TRUE),
+      ClassificationMetrics
+    )
+    expect_identical(dim(predict(cal, features(dat_cal))), c(150L, 1L))
+    expect_true(to_json(cal)[["calibrated_on_test"]])
+    expect_match(
+      repr(cal, output_type = "plain"),
+      "Calibrated using .* on 150 test cases"
+    )
+  }
+})
+
+test_that("a resampled model has calibrated metrics of each outer resample", {
+  resmod <- train(
+    dat_cal,
+    hyperparameters = setup_GLM(),
+    outer_resampling_config = setup_KFold(n_resamples = 3L, seed = 1L),
+    execution_config = setup_SerialExecution(),
+    verbosity = 0L
+  )
+  expect_error(
+    calibrate(resmod, calibration = dat_cal_test, verbosity = 0L),
+    "must be NULL for a resampled model"
+  )
+  cal <- calibrate(
+    resmod,
+    resampler_config = setup_KFold(n_resamples = 4L, seed = 1L),
+    verbosity = 0L
+  )
+  test <- get_metrics(cal, "test", calibrated = TRUE)
+  expect_length(test@res_metrics, 3L)
+  predictions <- get_predictions(cal, "test", calibrated = TRUE)
+  for (i in seq_along(resmod@models)) {
+    rows <- predictions[
+      predictions[["resample"]] == unique(predictions[["resample"]])[[i]],
+    ]
+    # The cases that the uncalibrated metrics of the resample describe.
+    expect_identical(nrow(rows), length(resmod@models[[i]]@y_test))
+    expected <- classification_metrics(
+      true_labels = rows[["true"]],
+      predicted_labels = rows[["predicted"]],
+      predicted_prob = rows[["prob_yes"]]
+    )
+    expect_equal(
+      test@res_metrics[[i]]@metrics[["overall"]],
+      expected@metrics[["overall"]]
+    )
+  }
+  record <- to_json(cal)
+  expect_false(is.null(record[["calibration_hyperparameters"]]))
+  expect_false(is.null(record[["calibration_resampler"]]))
 })
 
 

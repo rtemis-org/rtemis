@@ -339,20 +339,107 @@ average_survival_predictions <- function(
   }
   survival <- average(predictions)
   times <- predictions[[1L]]@times
-  # Area under the step curve: survival is 1 up to the first time.
-  widths <- diff(times)
-  event_free <- times[[1L]] +
-    as.numeric(survival[, seq_along(widths), drop = FALSE] %*% widths)
   SurvivalPrediction(
     algorithm = first@algorithm,
     n_models = length(reported),
-    risk_score = -event_free,
+    risk_score = -event_free_time(survival, times),
     median_time = curve_median(survival, times),
     survival = if (is.null(requested)) survival else average(requested),
     times = first@times,
     time_unit = first@time_unit
   )
 } # /rtemis::average_survival_predictions
+
+
+# %% event_free_time ----
+#' Mean event-free time up to the last time of a survival curve
+#'
+#' The area under the step curve, which is 1 up to the first time. Unlike the
+#' risk scores of different fits, it has one meaning for every model.
+#'
+#' @param survival Numeric matrix: One row per case and one column per time.
+#' @param times Numeric vector: Times of the columns.
+#'
+#' @return Numeric vector, one value per case.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+event_free_time <- function(survival, times) {
+  widths <- diff(times)
+  times[[1L]] +
+    as.numeric(survival[, seq_along(widths), drop = FALSE] %*% widths)
+} # /rtemis::event_free_time
+
+
+# %% pool_survival_predictions ----
+#' Predictions of different cases by the models of a resampled fit
+#'
+#' The risk score of the pooled cases is the negative mean event-free time,
+#' since the risk scores of different fits have no common reference.
+#'
+#' @param predictions List of `SurvivalPrediction` objects with equal times.
+#'
+#' @return `SurvivalPrediction` object: The cases of each element, in order.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+pool_survival_predictions <- function(predictions) {
+  first <- predictions[[1L]]
+  survival <- do.call(rbind, lapply(predictions, function(p) p@survival))
+  SurvivalPrediction(
+    algorithm = first@algorithm,
+    risk_score = -event_free_time(survival, first@times),
+    median_time = unlist(lapply(predictions, function(p) p@median_time)),
+    survival = survival,
+    times = first@times,
+    time_unit = first@time_unit
+  )
+} # /rtemis::pool_survival_predictions
+
+
+# %% resampled_survival ----
+#' Prediction of a resampled survival model
+#'
+#' The averaged risk score and median time are read at the times of the run,
+#' whichever times survival is requested at.
+#'
+#' @param predict_folds Function of `times` that returns one
+#' `SurvivalPrediction` per resample, at the times of the run for NULL.
+#' @param type Character \{"avg", "all", "metrics"\}: Form of the result.
+#' @param avg_fn Character: Function that averages the curves.
+#' @param times Optional Numeric vector: Times survival is requested at.
+#'
+#' @return `SurvivalPrediction` object, or a list as for the other tasks.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+resampled_survival <- function(predict_folds, type, avg_fn, times = NULL) {
+  per_fold <- predict_folds(times)
+  if (type == "all") {
+    return(per_fold)
+  }
+  average <- function(fn) {
+    if (is.null(times)) {
+      return(average_survival_predictions(per_fold, fn))
+    }
+    average_survival_predictions(predict_folds(NULL), fn, requested = per_fold)
+  }
+  switch(
+    type,
+    avg = average(avg_fn),
+    metrics = list(
+      predictions = per_fold,
+      mean = average("mean"),
+      sd = aggregate_fold_predictions(
+        lapply(per_fold, function(x) x@survival),
+        "sd"
+      )
+    )
+  )
+} # /rtemis::resampled_survival
 
 
 # %% check_survival_times ----

@@ -267,6 +267,7 @@ method(predict_super, class_glmnet) <- function(
   execution_config = NULL,
   verbosity = 0L
 ) {
+  check_dependencies("glmnet")
   # Determine type
   # if model@classnames exists, type is Classification
   if (is.null(type)) {
@@ -299,6 +300,7 @@ method(predict_super, class_cv.glmnet) <- function(
   execution_config = NULL,
   verbosity = 0L
 ) {
+  check_dependencies("glmnet")
   # Determine type
   # if model@classnames exists, type is Classification
   if (is.null(type)) {
@@ -339,6 +341,7 @@ method(predict_super, class_cv.glmnet) <- function(
 #' @keywords internal
 #' @noRd
 survival_glmnet <- function(model, newdata, times) {
+  check_dependencies("glmnet")
   design <- glmnet_design_matrix(newdata, model[["rtemis_coding"]])
   proportional_hazards_prediction(
     algorithm = "GLMNET",

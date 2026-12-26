@@ -29,7 +29,8 @@ brier <- function(p, y) mean((p - y)^2)
 
 
 log_loss <- function(p, y) {
-  # Isotonic returns exact 0 and 1, which make the unclipped log loss infinite.
+  # A calibrator may return exact 0 and 1, which make the unclipped log loss
+  # infinite.
   # Clipping keeps the table readable; `n_saturated` reports how often it bit.
   pc <- pmin(pmax(p, EPS), 1 - EPS)
   -mean(y * log(pc) + (1 - y) * log(1 - pc))

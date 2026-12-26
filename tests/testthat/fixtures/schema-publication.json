@@ -624,7 +624,7 @@
     "survivalmetrics": {
       "class": "SurvivalMetrics",
       "title": "rtemis SurvivalMetrics",
-      "description": "Survival metrics for one sample: a single-row table of the concordance index and the integrated Brier score, with the last time the score is integrated to. Every cell is nullable, a metric being undefined for some samples."
+      "description": "Survival metrics for one sample: a single-row table of the integrated Brier score and the concordance index, with the last time the Brier score is integrated to. Every cell is nullable, a metric being undefined for some samples."
     },
     "survivalmetricsres": {
       "class": "SurvivalMetricsRes",

@@ -115,6 +115,7 @@ method(predict_super, class_rpart) <- function(
   execution_config = NULL,
   verbosity = 0L
 ) {
+  check_dependencies("rpart")
   if (type == "Classification") {
     # Classification
     # predict.rpart returns a matrix n_cases x n_classes,
@@ -150,6 +151,7 @@ method(survival_super, class_rpart) <- function(
   execution_config = NULL,
   verbosity = 0L
 ) {
+  check_dependencies("rpart")
   rate <- unname(predict(model, newdata = newdata, type = "vector"))
   proportional_hazards_prediction(
     algorithm = "CART",

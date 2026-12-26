@@ -451,6 +451,7 @@ conformal_calibration_predictions <- function(
   if (!is.null(calibration)) {
     check_inherits(calibration, "data.frame")
     y <- outcome(calibration)
+    check_conformal_calibrator(x, y, "the cases of `calibration`")
     predicted <- predict_each_case(
       x,
       as.data.frame(features(calibration)),
@@ -477,7 +478,7 @@ conformal_calibration_predictions <- function(
     ))
   }
 
-  check_conformal_stored_split(x)
+  check_conformal_calibrator(x, x@y_test, "this model's test split")
   stored <- if (classification) x@predicted_prob_test else x@predicted_test
   if (is.null(x@y_test) || is.null(stored)) {
     rtemis.core::abort(
@@ -507,47 +508,43 @@ conformal_calibration_predictions <- function(
 } # /rtemis::conformal_calibration_predictions
 
 
-# %% check_conformal_stored_split ----
-#' Refuse a stored test split that already calibrated something else
+# %% check_conformal_calibrator ----
+#' Refuse calibration cases that already fitted a probability calibrator
 #'
-#' `calibrate()` takes the probabilities to fit the calibration map on as an
-#' argument, and `@predicted_prob_test` is a common choice. Where it was handed
-#' exactly that, the test split fitted the probability calibrator and
-#' is not exchangeable with a fresh case, so conformalizing on it would return
-#' an interval whose guarantee does not hold.
+#' The cases that `calibrate()` fitted the calibrator on are not exchangeable
+#' with a fresh case, so conformalizing on them returns a region whose guarantee
+#' does not hold.
 #'
-#' Compared on the outcomes: the calibration map's
-#' training frame holds transformed scores, but its outcome column is the test
-#' split's labels unchanged.
+#' Compared on the outcomes, which the calibrator's training set holds
+#' unchanged: the rest of its training set is the model's scores.
 #'
 #' @param x `Supervised` object.
+#' @param y Vector or factor: Outcomes of the calibration cases.
+#' @param cases Character: What the calibration cases are, for the message.
 #'
 #' @return `x`, invisibly.
 #'
 #' @author EDG
 #' @keywords internal
 #' @noRd
-check_conformal_stored_split <- function(x) {
-  if (!S7_inherits(x, CalibratedClassification)) {
-    return(invisible(x))
-  }
-  fitted_on <- x@calibration_model@y_training
+check_conformal_calibrator <- function(x, y, cases) {
   if (
-    !is.null(x@y_test) &&
-      length(fitted_on) == length(x@y_test) &&
-      identical(as.character(fitted_on), as.character(x@y_test))
+    S7_inherits(x, CalibratedClassification) &&
+      same_outcomes(x@calibration_model@y_training, y)
   ) {
     rtemis.core::abort(
-      "The probability calibrator was fitted on this model's test split, so ",
-      "that split cannot also calibrate a conformal region: using it twice ",
-      "breaks exchangeability and voids the coverage guarantee silently.\n",
+      "The probability calibrator was fitted on ",
+      cases,
+      ", so these cases cannot also calibrate a conformal region: using them ",
+      "twice breaks exchangeability and voids the coverage guarantee ",
+      "silently.\n",
       "Pass `calibration` naming data neither the model nor the calibrator ",
       "has seen.",
       class = c("rtemis_value_error", "rtemis_input_error")
     )
   }
   invisible(x)
-} # /rtemis::check_conformal_stored_split
+} # /rtemis::check_conformal_calibrator
 
 
 # %% conformal.Supervised ----
@@ -812,7 +809,12 @@ predict_each_case <- function(x, newdata, where) {
   if (S7_inherits(x, CalibratedClassification)) {
     predicted <- calibrated_probabilities(x@calibration_model, predicted)
   }
-  unpredicted <- rowSums(is.na(as.matrix(predicted))) > 0L
+  values <- if (S7_inherits(predicted, SurvivalPrediction)) {
+    predicted@risk_score
+  } else {
+    predicted
+  }
+  unpredicted <- rowSums(is.na(as.matrix(values))) > 0L
   if (any(unpredicted)) {
     rtemis.core::abort(
       "Each case in ",

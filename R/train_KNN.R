@@ -194,6 +194,7 @@ method(predict_super, class_train.kknn) <- function(
   execution_config = NULL,
   verbosity = 0L
 ) {
+  check_dependencies("kknn")
   fitted <- kknn::kknn(
     formula = formula(model[["terms"]]),
     train = model[["data"]],
