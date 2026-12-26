@@ -596,19 +596,8 @@ regression_metrics <- function(
 #'   true_training = outcome(dat)
 #' )
 survival_metrics <- function(true, predicted, true_training, sample = NULL) {
-  for (nm in c("true", "true_training")) {
-    value <- get(nm)
-    if (!is_survival_outcome(value) && !S7_inherits(value, SurvivalOutcome)) {
-      rtemis.core::abort(
-        "`",
-        nm,
-        "` must be a survival outcome, not ",
-        class(value)[[1L]],
-        ".\nBuild it with `survival_outcome(time, event)`.",
-        class = c("rtemis_type_error", "rtemis_input_error")
-      )
-    }
-  }
+  check_is_survival_outcome(true, "true")
+  check_is_survival_outcome(true_training, "true_training")
   check_is_S7(predicted, SurvivalPrediction)
   check_same_time_unit(true, true_training, "`true`", "`true_training`")
   if (!identical(survival_time_unit(true), predicted@time_unit)) {
@@ -643,7 +632,7 @@ survival_metrics <- function(true, predicted, true_training, sample = NULL) {
   # Concordance ----
   # `reverse`: a higher score means a shorter time.
   concordance <- survival::concordancefit(
-    survival::Surv(time, event),
+    as_Surv(true),
     predicted@risk_score,
     reverse = TRUE,
     std.err = FALSE

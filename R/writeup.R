@@ -51,7 +51,7 @@ writeup_supervised <- function(
   confidence_level,
   include_hyperparameters = NULL
 ) {
-  check_task_supported(x@type, "writeup")
+  check_task_supported(x@type, "writeup", supported = REVIEWED_TYPES)
   rv <- review(x, confidence_level = confidence_level)
   ctx <- writeup_context(x, rv)
   check_include_hyperparameters(include_hyperparameters, ctx)
@@ -99,7 +99,7 @@ writeup_supervised <- function(
 # %% Collector ----
 
 # %% writeup_collector ----
-#' Accumulate the values, references and unrecorded items of a writeup
+#' Accumulate the values, references, and unrecorded items of a writeup
 #'
 #' @return Environment with `values`, `references` and `not_reported`.
 #'
@@ -326,7 +326,7 @@ writeup_section <- function(part, heading, paragraphs) {
 # %% Text helpers ----
 
 # %% writeup_list ----
-# Join items as "a", "a and b", or "a, b and c".
+# Join items as "a", "a and b", or "a, b, and c".
 writeup_list <- function(items, conjunction = "and") {
   n <- length(items)
   if (n == 0L) {
@@ -336,7 +336,7 @@ writeup_list <- function(items, conjunction = "and") {
   } else {
     paste0(
       paste(items[-n], collapse = ", "),
-      " ",
+      if (n > 2L) ", " else " ",
       conjunction,
       " ",
       items[[n]]

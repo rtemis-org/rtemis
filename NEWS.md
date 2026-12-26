@@ -17,6 +17,8 @@
 - `train()` refuses a constant numeric predictor for MLP and TabNet, which standardize it, and names the column.
 - `train()` refuses a predictor of class `integer64`, which backends read as other numbers.
 - `predict()` on a Ranger or BART model reports the cases whose factor level is absent from training, as one-hot encoding does.
+- `get_predictions(calibrated = TRUE)` returns the calibrated predictions of a resampled classification, and its calibrated confusion matrices are counted from them.
+- `writeup()` writes lists of three or more items with a serial comma.
 - 'survival' is imported.
 - The record of a run trained from a config states the `outcome`, `features`, and `weights` columns the config names.
 

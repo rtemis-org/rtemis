@@ -31,26 +31,10 @@ prepare_lgb_data <- function(
   verbosity = 1L
 ) {
   # Factor-to-integer preprocessing ----
-  factor_index <- names(x)[which(sapply(x, is.factor))]
-  if (length(factor_index) > 0L) {
-    prp <- preprocess(
-      x,
-      config = setup_Preprocessor(
-        factor2integer = TRUE,
-        factor2integer_startat0 = TRUE
-      ),
-      dat_validation = dat_validation,
-      verbosity = verbosity
-    )
-    if (is.null(dat_validation)) {
-      x <- prp@preprocessed
-    } else {
-      x <- prp@preprocessed[["training"]]
-      dat_validation <- prp@preprocessed[["validation"]]
-    }
-  } else {
-    prp <- NULL
-  }
+  coded <- factors_to_codes(x, dat_validation, verbosity = verbosity)
+  x <- coded[["training"]]
+  dat_validation <- coded[["validation"]]
+  factor_index <- coded[["factors"]]
 
   # Remove outcome from factor_index (outcome is last column).
   # For Classification, the outcome is a factor that was also converted;
@@ -78,7 +62,7 @@ prepare_lgb_data <- function(
   list(
     train_data = train_data,
     valid_data = valid_data,
-    preprocessor = prp
+    preprocessor = coded[["preprocessor"]]
   )
 } # /rtemis::prepare_lgb_data
 

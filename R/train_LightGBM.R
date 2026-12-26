@@ -223,47 +223,13 @@ method(varimp_super, class_lgb.Booster) <- function(model) {
     model[["dump_model"]](num_iteration = 1L),
     simplifyVector = TRUE
   )[["feature_names"]]
-  at <- match(vi[["Feature"]], features)
-  complete <- function(column) {
-    out <- numeric(length(features))
-    if (length(at)) {
-      out[at] <- vi[[column]]
-    }
-    out
-  }
-  omitted <- " Predictors in no split have importance zero."
-  VariableImportance(
-    measures = list(
-      Gain = importance_measure(
-        features,
-        complete("Gain"),
-        kind = "split_gain",
-        description = paste0(
-          "Share of the total gain of all splits, over all trees, that comes ",
-          "from splits on the predictor, on the training cases (lightgbm).",
-          omitted
-        )
-      ),
-      Cover = importance_measure(
-        features,
-        complete("Cover"),
-        kind = "split_cover",
-        description = paste0(
-          "Share of the training cases reaching split nodes, summed over all ",
-          "splits of all trees, that reach splits on the predictor (lightgbm).",
-          omitted
-        )
-      ),
-      Frequency = importance_measure(
-        features,
-        complete("Frequency"),
-        kind = "split_frequency",
-        description = paste0(
-          "Share of all splits, over all trees, that use the predictor ",
-          "(lightgbm).",
-          omitted
-        )
-      )
+  boosting_importance(
+    features,
+    vi,
+    backend = "lightgbm",
+    cover = paste0(
+      "Share of the training cases reaching split nodes, summed over all ",
+      "splits of all trees, that reach splits on the predictor"
     )
   )
 } # /rtemis::varimp_super.lgb.Booster
@@ -312,24 +278,7 @@ method(explain_super, class_lgb.Booster) <- function(
 ) {
   check_inherits(model, "lgb.Booster")
   check_inherits(newdata, "data.frame")
-  if (!identical(estimator, "TreeSHAP")) {
-    rtemis.core::abort(
-      "LightGBM's explain_super() computes TreeSHAP, not ",
-      estimator,
-      ".",
-      class = c("rtemis_unsupported_error", "rtemis_input_error")
-    )
-  }
-  if (!identical(perturbation, "conditional")) {
-    rtemis.core::abort(
-      "Interventional TreeSHAP is not implemented for LightGBM: the booster's ",
-      "own contributions are path-dependent, which is a conditional value ",
-      "function.\n",
-      "Use `setup_SHAP(perturbation = \"conditional\")`, or ",
-      "`setup_SHAP(estimator = \"kernel\", perturbation = \"interventional\")`.",
-      class = c("rtemis_unsupported_error", "rtemis_input_error")
-    )
-  }
+  check_shap_tree(estimator, perturbation, "LightGBM")
   features <- as.matrix(newdata)
   contrib <- predict(model, newdata = features, type = "contrib")
   # The margin, which is what the contributions decompose.
@@ -408,7 +357,7 @@ lightgbm_averages_trees <- function(model) {
 # %% lightgbm_training_device ----
 #' The device a LightGBM-family algorithm will train on
 #'
-#' LightGBM, LightRF, LightCART and LightRuleFit run on the CPU, a CUDA GPU or an
+#' LightGBM, LightRF, LightCART, and LightRuleFit run on the CPU, a CUDA GPU or an
 #' OpenCL GPU, each only with a LightGBM build compiled for it. No build can be
 #' detected from R, so the automatic choice is the CPU; a requested `mps` runs
 #' on the CPU.

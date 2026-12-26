@@ -721,41 +721,6 @@ check_new_types <- function(object, newdata, where) {
 } # /rtemis::check_new_types
 
 
-# %% check_new_cases ----
-#' Check cases that every prediction of a quantity depends on
-#'
-#' A conformal threshold and the bounds of a case rest on a prediction for each
-#' case. The cases are checked before they are predicted, and an error names
-#' them as `where`. A missing value is one that the user's preprocessing leaves,
-#' so data without any skip the transformation.
-#'
-#' @param object `Supervised` object.
-#' @param newdata tabular data: Predictors, before any preprocessing.
-#' @param where Character: The data in the message, such as `"`newdata`"`.
-#'
-#' @return NULL, invisibly.
-#'
-#' @author EDG
-#' @keywords internal
-#' @noRd
-check_new_cases <- function(object, newdata, where) {
-  check_new_types(object, newdata, where)
-  if (is.null(object@preprocessor) && is.null(object@decomposition)) {
-    check_predictor_names(newdata, object@xnames, where)
-  }
-  if (anyNA(newdata)) {
-    supervised_features(
-      object,
-      newdata,
-      verbosity = 0L,
-      where = where,
-      complete = TRUE
-    )
-  }
-  invisible(NULL)
-} # /rtemis::check_new_cases
-
-
 # %% supervised_features ----
 #' Put `newdata` in the shape the fitted backend was trained on
 #'
@@ -847,6 +812,53 @@ supervised_features <- function(
 } # /rtemis::supervised_features
 
 
+# %% predict_model ----
+#' Predict with a fitted backend model
+#'
+#' @param model Fitted model of the algorithm's backend.
+#' @param newdata tabular data: Predictors, already transformed.
+#' @param type Character: One of `SUPERVISED_TYPES`.
+#' @param times Optional Numeric: Times to predict survival at.
+#' @param time_unit Optional Character: Unit of `times`.
+#' @param execution_config Optional `ExecutionConfig`: Where the prediction runs.
+#' @param verbosity Integer: Verbosity level.
+#'
+#' @return `SurvivalPrediction` object for a survival model; output of
+#' `predict_super()` otherwise.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+predict_model <- function(
+  model,
+  newdata,
+  type,
+  times = NULL,
+  time_unit = NULL,
+  execution_config = NULL,
+  verbosity = 0L
+) {
+  if (identical(type, "Survival")) {
+    predict_survival(
+      model = model,
+      newdata = newdata,
+      times = times,
+      time_unit = time_unit,
+      execution_config = execution_config,
+      verbosity = verbosity
+    )
+  } else {
+    predict_super(
+      model = model,
+      newdata = newdata,
+      type = type,
+      execution_config = execution_config,
+      verbosity = verbosity
+    )
+  }
+} # /rtemis::predict_model
+
+
 # %% predict_supervised_ ----
 #' Run the `Supervised` prediction pipeline
 #'
@@ -905,20 +917,12 @@ predict_supervised_ <- function(
     where = where,
     complete = complete
   )
-  if (survival) {
-    return(predict_survival(
-      model = object@model,
-      newdata = features,
-      times = times %||% object@predicted_training@times,
-      time_unit = object@y_training@time_unit,
-      execution_config = execution_config,
-      verbosity = verbosity
-    ))
-  }
-  predicted <- predict_super(
-    model = object@model,
-    newdata = features,
+  predicted <- predict_model(
+    object@model,
+    features,
     type = object@type,
+    times = if (survival) times %||% object@predicted_training@times,
+    time_unit = if (survival) object@y_training@time_unit,
     execution_config = execution_config,
     verbosity = verbosity
   )
@@ -1925,6 +1929,29 @@ CalibratedClassification <- new_class(
 ) # /rtemis::CalibratedClassification
 
 
+# %% calibrated_probabilities ----
+#' Calibrate predicted probabilities
+#'
+#' @param calibration_model `Classification` or `ClassificationRes` object:
+#' Calibration model.
+#' @param predicted Numeric matrix or vector: Probabilities of the calibrated
+#' model.
+#'
+#' @return Numeric matrix, as `predict()` on `calibration_model`.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+calibrated_probabilities <- function(calibration_model, predicted) {
+  # Calibration maps one score per case, so the positive class's column is what
+  # the calibration model was fitted on.
+  predict(
+    calibration_model,
+    newdata = data.frame(predicted_probabilities = positive_prob(predicted))
+  )
+} # /rtemis::calibrated_probabilities
+
+
 # %% predict.CalibratedClassification ----
 method(predict, CalibratedClassification) <- function(
   object,
@@ -1939,17 +1966,9 @@ method(predict, CalibratedClassification) <- function(
   # underlying model is queried. `predict` is an S3/base generic, so the parent
   # `Supervised` method cannot be invoked via `super()`; call the shared pipeline
   # helper instead.
-  # Calibration maps one score per case, so the positive class's column is what
-  # the calibration model was fitted on.
-  raw_prob <- positive_prob(predict_supervised_(
-    object,
-    newdata,
-    execution_config = execution_config
-  ))
-  # Get the calibration model's predicted probabilities
-  predict(
+  calibrated_probabilities(
     object@calibration_model,
-    newdata = data.frame(predicted_probabilities = raw_prob)
+    predict_supervised_(object, newdata, execution_config = execution_config)
   )
 } # /rtemis::predict.CalibratedClassification
 
@@ -3038,12 +3057,34 @@ ClassificationRes <- schema_class(
 ) # /rtemis::ClassificationRes
 
 
+# %% pooled_folds ----
+#' One property of a resampled model over all of its resamples
+#'
+#' @param x `SupervisedRes` object.
+#' @param name Character: Name of a per-resample property: outcomes, labels, or
+#' probabilities.
+#'
+#' @return Vector, factor, or matrix: The cases of each resample, in resample
+#' order.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+pooled_folds <- function(x, name) {
+  folds <- unname(prop(x, name))
+  if (is.matrix(folds[[1L]])) do.call(rbind, folds) else unlist(folds)
+} # /rtemis::pooled_folds
+
+
 # %% CalibratedClassificationRes ----
 #' @title CalibratedClassificationRes
 #'
 #' @description
 #' ClassificationRes subclass for calibrated classification models.
 #' The calibration models are trained on resamples of the `ClassificationRes`'s test data.
+#' The calibrated predictions of an outer resample are those of its calibration model, which
+#' is a resampled model itself: `test` holds the cases each calibration fit left out, and
+#' `training` the cases it was fitted on, so a case is in `training` once per fit.
 #'
 #' @author EDG
 #' @noRd
@@ -3062,30 +3103,22 @@ CalibratedClassificationRes <- new_class(
     ),
     predicted_training_calibrated = new_property(
       getter = function(self) {
-        lapply(self@calibration_models, function(mod) {
-          mod@predicted_training
-        })
+        lapply(self@calibration_models, pooled_folds, "predicted_training")
       }
     ),
     predicted_test_calibrated = new_property(
       getter = function(self) {
-        lapply(self@calibration_models, function(mod) {
-          mod@predicted_test
-        })
+        lapply(self@calibration_models, pooled_folds, "predicted_test")
       }
     ),
     predicted_prob_training_calibrated = new_property(
       getter = function(self) {
-        lapply(self@calibration_models, function(mod) {
-          mod@predicted_prob_training
-        })
+        lapply(self@calibration_models, pooled_folds, "predicted_prob_training")
       }
     ),
     predicted_prob_test_calibrated = new_property(
       getter = function(self) {
-        lapply(self@calibration_models, function(mod) {
-          mod@predicted_prob_test
-        })
+        lapply(self@calibration_models, pooled_folds, "predicted_prob_test")
       }
     ),
     metrics_training_calibrated = ClassificationMetricsRes,
@@ -3108,20 +3141,24 @@ CalibratedClassificationRes <- new_class(
       recursive = FALSE
     )
 
+    pooled_confusion <- function(sample) {
+      pool <- function(name) {
+        unlist(lapply(unname(calibrations_models), pooled_folds, name))
+      }
+      conf_table(
+        pool(paste0("y_", sample)),
+        pool(paste0("predicted_", sample))
+      )
+    }
+
     metrics_training_calibrated <- ClassificationMetricsRes(
-      sample = "Training",
-      confusion_matrix = conf_table(
-        unlist(ClassificationRes_model@y_training),
-        unlist(ClassificationRes_model@predicted_training)
-      ),
+      sample = "Calibrated Training",
+      confusion_matrix = pooled_confusion("training"),
       res_metrics = all_training_metrics
     )
     metrics_test_calibrated <- ClassificationMetricsRes(
-      sample = "Test",
-      confusion_matrix = conf_table(
-        unlist(ClassificationRes_model@y_test),
-        unlist(ClassificationRes_model@predicted_test)
-      ),
+      sample = "Calibrated Test",
+      confusion_matrix = pooled_confusion("test"),
       res_metrics = all_test_metrics
     )
 
@@ -3158,18 +3195,13 @@ method(predict, CalibratedClassificationRes) <- function(
 
   per_fold <- mapply(
     function(base_mod, cal_mod) {
-      # 1. Predict with base model. Calibration maps one score per case, so
-      #    take the positive class's column.
-      raw_prob <- positive_prob(predict(
-        base_mod,
-        newdata = newdata,
-        execution_config = execution_config
-      ))
-
-      # 2. Predict with calibration model
-      predict(
+      calibrated_probabilities(
         cal_mod,
-        newdata = data.frame(predicted_probabilities = raw_prob)
+        predict(
+          base_mod,
+          newdata = newdata,
+          execution_config = execution_config
+        )
       )
     },
     object@models,
@@ -4350,7 +4382,12 @@ stored_supervised_predictions <- function(x, sample, calibrated, samples) {
   }
   resampled <- S7_inherits(x, SupervisedRes)
   pieces <- lapply(stored, function(s) {
-    true <- prop(x, paste0("y_", s))
+    true <- if (resampled && calibrated) {
+      # The cases of a calibration model are in the order of its resamples.
+      lapply(x@calibration_models, pooled_folds, paste0("y_", s))
+    } else {
+      prop(x, paste0("y_", s))
+    }
     predicted <- prop(x, paste0("predicted_", s, suffix))
     prob_name <- paste0("predicted_prob_", s, suffix)
     prob <- if (prop_exists(x, prob_name)) prop(x, prob_name)
@@ -4497,6 +4534,15 @@ method(session_timeline, Supervised) <- model_session_timeline
 method(session_timeline, SupervisedRes) <- model_session_timeline
 
 
+# %% DESCRIBED_METRIC ----
+# Metric that ranks a list of models in their description, by task.
+DESCRIBED_METRIC <- list(
+  Classification = "balanced_accuracy",
+  Regression = "rsq",
+  Survival = "concordance"
+)
+
+
 # Describe list of Supervised/Res ----
 #' Describe multiple Supervised or SupervisedRes objects
 #'
@@ -4577,12 +4623,7 @@ method(desc, class_list) <- function(
     )
     # 2. Get metric
     if (is.null(metric)) {
-      metric <- switch(
-        suptype,
-        Classification = "balanced_accuracy",
-        Survival = "concordance",
-        "rsq"
-      )
+      metric <- DESCRIBED_METRIC[[suptype]]
     }
     metricv <- sapply(x, function(m) m@metrics_test@mean_metrics[[metric]])
   } # /SupervisedRes
@@ -4596,12 +4637,7 @@ method(desc, class_list) <- function(
     )
     # 2. Get metric
     if (is.null(metric)) {
-      metric <- switch(
-        suptype,
-        Classification = "balanced_accuracy",
-        Survival = "concordance",
-        "rsq"
-      )
+      metric <- DESCRIBED_METRIC[[suptype]]
     }
     if (suptype == "Classification") {
       # Classification

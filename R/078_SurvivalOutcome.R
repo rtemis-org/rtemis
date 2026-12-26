@@ -121,16 +121,7 @@ survival_outcome <- function(time, event, time_unit = NULL) {
   }
   if (!is.null(time_unit)) {
     check_character_scalar(time_unit)
-    if (!time_unit %in% SURVIVAL_TIME_UNITS) {
-      rtemis.core::abort(
-        "`time_unit` must be one of ",
-        paste0('"', SURVIVAL_TIME_UNITS, '"', collapse = ", "),
-        '; received "',
-        time_unit,
-        '".',
-        class = c("rtemis_value_error", "rtemis_input_error")
-      )
-    }
+    check_enum(time_unit, SURVIVAL_TIME_UNITS)
   }
   new_survival_outcome(time, as.numeric(event), time_unit)
 } # /rtemis::survival_outcome
@@ -243,16 +234,19 @@ as_SurvivalOutcome <- function(x) {
 #' Require a survival outcome in either of its forms
 #'
 #' @param x Any object.
+#' @param arg_name Character: Name of the argument in the message.
 #'
 #' @return NULL, invisibly.
 #'
 #' @author EDG
 #' @keywords internal
 #' @noRd
-check_is_survival_outcome <- function(x) {
+check_is_survival_outcome <- function(x, arg_name = "x") {
   if (!is_survival_outcome(x) && !S7_inherits(x, SurvivalOutcome)) {
     rtemis.core::abort(
-      "`x` must be a survival outcome, not ",
+      "`",
+      arg_name,
+      "` must be a survival outcome, not ",
       class(x)[[1L]],
       ".\nBuild one from times and events with `survival_outcome()`; ",
       "the outcome column of a data set is `outcome(dat)`.",

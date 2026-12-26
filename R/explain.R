@@ -130,7 +130,7 @@ aggregate_one_hot <- function(phi, one_hot_levels) {
 #' encoded columns to `xnames`, undoing the algorithm-internal preprocessor;
 #' and `xnames` to the columns the user supplied, undoing theirs.
 #'
-#' A decomposition stops the second hop. PCA, ICA and NMF are linear and their
+#' A decomposition stops the second hop. PCA, ICA, and NMF are linear and their
 #' loadings could carry an attribution back to the inputs, but that is a
 #' different operation from summing an expansion, and the manifold methods
 #' admit none at all, so attribution ends at the components.
@@ -251,6 +251,51 @@ check_shap_linear <- function(estimator, perturbation, algorithm) {
   }
   invisible(NULL)
 } # /rtemis::check_shap_linear
+
+
+# %% check_shap_tree ----
+#' Refuse an estimator or value function a tree backend does not compute
+#'
+#' The contributions of a tree are path-dependent: coalitions are weighted by
+#' the training coverage recorded in the tree, which is a conditional value
+#' function and takes no background. An interventional answer needs a background
+#' and a different estimator, so a request for one is refused.
+#'
+#' @param estimator Character: Resolved estimator.
+#' @param perturbation Character: Resolved value function.
+#' @param algorithm Character: Algorithm name, for the message.
+#'
+#' @return NULL, invisibly.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+check_shap_tree <- function(estimator, perturbation, algorithm) {
+  if (!identical(estimator, "TreeSHAP")) {
+    rtemis.core::abort(
+      "`estimator` must be \"TreeSHAP\" for the exact explanation of a model ",
+      "trained with ",
+      algorithm,
+      ", not \"",
+      estimator,
+      "\".",
+      class = c("rtemis_unsupported_error", "rtemis_input_error")
+    )
+  }
+  if (!identical(perturbation, "conditional")) {
+    rtemis.core::abort(
+      "`perturbation` must be \"conditional\" for the TreeSHAP explanation of ",
+      "a model trained with ",
+      algorithm,
+      ", not \"",
+      perturbation,
+      "\".\nUse `setup_SHAP(perturbation = \"conditional\")`, or ",
+      "`setup_SHAP(estimator = \"kernel\", perturbation = \"interventional\")`.",
+      class = c("rtemis_unsupported_error", "rtemis_input_error")
+    )
+  }
+  invisible(NULL)
+} # /rtemis::check_shap_tree
 
 
 # %% collapse_by_term ----

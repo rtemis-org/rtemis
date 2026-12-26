@@ -400,24 +400,7 @@ method(explain_super, class_rpart) <- function(
   type,
   verbosity = 0L
 ) {
-  if (!identical(estimator, "TreeSHAP")) {
-    rtemis.core::abort(
-      "CART's explain_super() computes TreeSHAP, not ",
-      estimator,
-      ".",
-      class = c("rtemis_unsupported_error", "rtemis_input_error")
-    )
-  }
-  if (!identical(perturbation, "conditional")) {
-    rtemis.core::abort(
-      "Interventional TreeSHAP is not implemented for CART: the value function ",
-      "marginalizes with the training coverage stored in the tree, which is a ",
-      "conditional one.\n",
-      "Use `setup_SHAP(perturbation = \"conditional\")`, or ",
-      "`setup_SHAP(estimator = \"kernel\", perturbation = \"interventional\")`.",
-      class = c("rtemis_unsupported_error", "rtemis_input_error")
-    )
-  }
+  check_shap_tree(estimator, perturbation, "CART")
   newdata <- as.data.frame(newdata)
   tree <- cart_tree(model)
   split_features <- unique(tree[["feature"]][!tree[["is_leaf"]]])

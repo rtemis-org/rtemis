@@ -50,9 +50,8 @@ method(train_, RangerHyperparameters) <- function(
     verbosity = verbosity
   )
   type <- supervised_type(x)
-  if (type == "Survival") {
-    check_ranger_survival(hyperparameters, x)
-  }
+  # ranger splits on missing values in every forest but a survival forest.
+  check_complete_predictors(features(x), "Ranger", type, "the training set")
   # ranger takes class weights in the order of the outcome's levels.
   class_weights <- hyperparameters@hyperparameters[["class_weights"]]
   if (type == "Classification" && !is.null(names(class_weights))) {
@@ -212,36 +211,6 @@ method(predict_super, class_ranger) <- function(
   }
   predicted
 } # /rtemis::predict_super.class_ranger
-
-
-# %% check_ranger_survival ----
-#' Check that a survival forest can be grown
-#'
-#' ranger splits on missing values in every forest but a survival forest.
-#'
-#' @param hyperparameters `RangerHyperparameters` object.
-#' @param x Tabular data: Training data, survival outcome last.
-#'
-#' @return NULL, invisibly.
-#'
-#' @author EDG
-#' @keywords internal
-#' @noRd
-check_ranger_survival <- function(hyperparameters, x) {
-  incomplete <- vapply(features(x), anyNA, logical(1L))
-  if (any(incomplete)) {
-    rtemis.core::abort(
-      "Predictors of a Ranger survival forest must have no missing values; ",
-      paste0("`", names(incomplete)[incomplete], "`", collapse = ", "),
-      ngettext(sum(incomplete), " has", " have"),
-      " some.\nImpute them with ",
-      "`preprocessor_config = setup_SupervisedPreprocessor(impute = TRUE)`, ",
-      "or use CART.",
-      class = c("rtemis_missing_data", "rtemis_data_error")
-    )
-  }
-  invisible(NULL)
-} # /rtemis::check_ranger_survival
 
 
 # %% survival_super.class_ranger ----

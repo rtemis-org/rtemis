@@ -40,7 +40,6 @@ method(train_, AFTHyperparameters) <- function(
 
   # Data ----
   check_supervised(x = x, allow_missing = FALSE, verbosity = verbosity)
-  check_algorithm_task("AFT", supervised_type(x))
   y <- outcome(x)
   x <- as.data.frame(x)
   x[[NCOL(x)]] <- as_Surv(y)

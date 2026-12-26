@@ -109,6 +109,45 @@ test_that("the baseline hazard equals survfit() with Efron ties", {
   }
 })
 
+test_that("the baseline hazard holds for widely spread scores", {
+  # The risk sets of the last events are tiny beside the first.
+  y <- outcome(dat)
+  for (spread in c(1, 20, 60)) {
+    lp <- spread * dat[["x1"]] / stats::sd(dat[["x1"]])
+    baseline <- rtemis:::baseline_hazard(y, lp)
+    risk <- exp(lp - mean(lp))
+    time <- survival_time(y)
+    event <- survival_event(y) == 1
+    increments <- vapply(
+      baseline[["time"]],
+      function(at) {
+        tied <- which(event & time == at)
+        removed <- (seq_along(tied) - 1) / length(tied) * sum(risk[tied])
+        sum(1 / (sum(risk[time >= at]) - removed))
+      },
+      numeric(1L)
+    )
+    expect_equal(
+      baseline[["cumulative_hazard"]] / cumsum(increments),
+      rep(1, length(increments)),
+      tolerance = 1e-8
+    )
+  }
+})
+
+test_that("a case of weight 0 leaves the baseline hazard unchanged", {
+  y <- outcome(dat)
+  lp <- dat[["x1"]]
+  kept <- seq_along(lp) > 5L
+  # Scores of mean 0 in both, so that the two baselines are at one center.
+  lp[!kept] <- 0
+  lp[kept] <- lp[kept] - mean(lp[kept])
+  expect_equal(
+    rtemis:::baseline_hazard(y, lp, weights = as.numeric(kept)),
+    rtemis:::baseline_hazard(y[kept], lp[kept])
+  )
+})
+
 test_that("the median is the first time with survival at most one half", {
   survival <- rbind(c(0.9, 0.5, 0.2), c(0.9, 0.8, 0.7), c(0.4, 0.3, 0.1))
   expect_identical(
@@ -495,6 +534,13 @@ test_that("a survival outcome's columns have no second role", {
   expect_error(
     rtemis:::.list_to_SurvivalOutcomeConfig(list(time = "days")),
     "missing: `event`"
+  )
+  # A value without a key would take the argument of its position.
+  expect_error(
+    rtemis:::.list_to_SurvivalOutcomeConfig(
+      list(time = "days", event = "died", "months")
+    ),
+    "must have a key"
   )
 })
 

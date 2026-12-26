@@ -82,21 +82,6 @@ with_survival_grid <- function(x) {
 } # /rtemis::with_survival_grid
 
 
-# %% outcome_survival_grid ----
-#' Time grid of a survival outcome
-#'
-#' @param y `survival_outcome` vector.
-#'
-#' @return Numeric vector: The attached grid, or one computed from `y`.
-#'
-#' @author EDG
-#' @keywords internal
-#' @noRd
-outcome_survival_grid <- function(y) {
-  attr(y, "times", exact = TRUE) %||% survival_grid(y)
-} # /rtemis::outcome_survival_grid
-
-
 # %% step_columns ----
 #' Read step curves at given times
 #'
@@ -156,36 +141,34 @@ curve_median <- function(survival, times) {
 #' @keywords internal
 #' @noRd
 baseline_hazard <- function(y, lp, weights = NULL) {
-  time <- survival_time(y)
-  event <- survival_event(y) == 1
-  weights <- weights %||% rep(1, length(time))
   center <- mean(lp)
-  risk <- weights * exp(lp - center)
-
-  event_times <- sort(unique(time[event]))
-  # Total risk of the cases with a time at or after each event time.
-  ordering <- order(time)
-  before <- findInterval(event_times, time[ordering], left.open = TRUE)
-  at_risk <- sum(risk) - c(0, cumsum(risk[ordering]))[before + 1L]
-
-  tied <- match(time[event], event_times)
-  n_tied <- tabulate(tied, nbins = length(event_times))
-  sum_by_time <- function(x) {
-    as.numeric(tapply(x, factor(tied, seq_along(event_times)), sum))
-  }
-  weight_tied <- sum_by_time(weights[event])
-  risk_tied <- sum_by_time(risk[event])
-  increments <- vapply(
-    seq_along(event_times),
-    function(k) {
-      removed <- (seq_len(n_tied[[k]]) - 1) / n_tied[[k]] * risk_tied[[k]]
-      sum(weight_tied[[k]] / n_tied[[k]] / (at_risk[[k]] - removed))
-    },
-    numeric(1L)
+  # `coxph()` takes positive weights only. A case of weight 0 adds no event and
+  # no risk.
+  weights <- weights %||% rep(1, length(lp))
+  kept <- weights > 0
+  dat <- data.frame(risk = (lp - center)[kept], weights = weights[kept])
+  dat[["y"]] <- as_Surv(y)[kept]
+  # The scores are given, so the model is their offset alone. `timefix` would
+  # merge times that differ by rounding, and the grid of the predictions keeps
+  # them apart.
+  fit <- survival::coxph(
+    y ~ offset(risk),
+    data = dat,
+    weights = weights,
+    ties = "efron",
+    control = survival::coxph.control(timefix = FALSE)
   )
+  curve <- survival::survfit(
+    fit,
+    newdata = data.frame(risk = 0),
+    se.fit = FALSE,
+    censor = FALSE,
+    timefix = FALSE
+  )
+  at_event <- curve[["n.event"]] > 0
   list(
-    time = event_times,
-    cumulative_hazard = cumsum(increments),
+    time = curve[["time"]][at_event],
+    cumulative_hazard = curve[["cumhaz"]][at_event],
     center = center
   )
 } # /rtemis::baseline_hazard
@@ -384,20 +367,7 @@ average_survival_predictions <- function(
 #' @keywords internal
 #' @noRd
 check_survival_times <- function(times, object) {
-  if (!is.numeric(times)) {
-    rtemis.core::abort(
-      "`times` must be numeric, not ",
-      class(times)[[1L]],
-      ".",
-      class = c("rtemis_type_error", "rtemis_input_error")
-    )
-  }
-  if (length(times) == 0L || !all(is.finite(times)) || any(times <= 0)) {
-    rtemis.core::abort(
-      "`times` must be finite and greater than 0.",
-      class = c("rtemis_value_error", "rtemis_input_error")
-    )
-  }
+  check_pos_double_vector(times)
   if (is.unsorted(times, strictly = TRUE)) {
     rtemis.core::abort(
       "`times` must be in increasing order without repeats.\n",

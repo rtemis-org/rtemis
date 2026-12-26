@@ -95,11 +95,7 @@ predictor_types <- function(x) {
 check_predictor_types <- function(x, types, where) {
   shared <- intersect(names(types), names(x))
   expected <- types[shared]
-  received <- vapply(
-    shared,
-    function(nm) predictor_types(list(x[[nm]])),
-    character(1L)
-  )
+  received <- predictor_types(x)[shared]
   differs <- which(received != expected)
   n <- length(differs)
   if (n > 0L) {
@@ -448,22 +444,6 @@ check_supervised <- function(
       "Data must contain at least 1 feature and 1 outcome column.",
       class = c("rtemis_dim_error", "rtemis_data_error")
     )
-  }
-  if (!is.null(dat_validation)) {
-    if (NCOL(dat_validation) != ncols) {
-      rtemis.core::abort(
-        "Validation set must contain same number of columns as training set.",
-        class = c("rtemis_dim_error", "rtemis_data_error")
-      )
-    }
-  }
-  if (!is.null(dat_test)) {
-    if (NCOL(dat_test) != ncols) {
-      rtemis.core::abort(
-        "Test set must contain same number of columns as training set.",
-        class = c("rtemis_dim_error", "rtemis_data_error")
-      )
-    }
   }
 
   # Check for non-numeric or factor features ----

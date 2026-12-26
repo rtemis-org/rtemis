@@ -256,7 +256,7 @@ lac_scores <- function(prob, y_idx) {
 #' exactly 1; a model erring on more than `alpha` of its cases then puts the
 #' threshold at 1 and every set holds every label. Drawing `u` uniformly, one
 #' value per case, spreads that mass over `[cumulative-above, cumulative-total]`
-#' and recovers sets that discriminate (Romano, Sesia and Candes, 2020). The
+#' and recovers sets that discriminate (Romano, Sesia, and Candes, 2020). The
 #' draw is seeded from the config, so a region is still reproducible from what
 #' it records.
 #'
@@ -451,7 +451,6 @@ conformal_calibration_predictions <- function(
   if (!is.null(calibration)) {
     check_inherits(calibration, "data.frame")
     y <- outcome(calibration)
-    check_new_cases(x, features(calibration), "`calibration`")
     predicted <- predict_each_case(
       x,
       as.data.frame(features(calibration)),
@@ -591,7 +590,6 @@ method(conformal, Supervised) <- function(
       class = c("rtemis_unsupported_error", "rtemis_input_error")
     )
   }
-  check_new_cases(x, newdata, "`newdata`")
   if (identical(config@type, "CQR")) {
     return(conformal_cqr(
       x,
@@ -724,11 +722,11 @@ conformal_cqr <- function(x, newdata, calibration, config, verbosity = 1L) {
 
   quantiles <- c(config@alpha / 2, 1 - config@alpha / 2)
   y <- as.numeric(outcome(calibration))
-  check_new_cases(x, features(calibration), "`calibration`")
   calibration_q <- supervised_quantiles(
     x,
     as.data.frame(features(calibration)),
-    quantiles
+    quantiles,
+    "`calibration`"
   )
   msg(
     "Calibrating on ",
@@ -742,7 +740,7 @@ conformal_cqr <- function(x, newdata, calibration, config, verbosity = 1L) {
   scores <- pmax(calibration_q[, 1L] - y, y - calibration_q[, 2L])
   q <- conformal_quantile(scores, config@alpha)
 
-  newdata_q <- supervised_quantiles(x, newdata, quantiles)
+  newdata_q <- supervised_quantiles(x, newdata, quantiles, "`newdata`")
   lower <- newdata_q[, 1L] - q
   upper <- newdata_q[, 2L] + q
   # `q` is negative when the model's band already over-covers, and CQR narrows
@@ -788,9 +786,11 @@ conformal_cqr <- function(x, newdata, calibration, config, verbosity = 1L) {
 # %% predict_each_case ----
 #' Predict, requiring a prediction for each case
 #'
-#' `check_new_cases()` covers an algorithm that takes no missing predictor. A
-#' `ConditionalSuperLearner` takes them where its experts do, and an expert that
-#' does not returns `NA` for the cases routed to it.
+#' A conformal threshold and the bounds of a case rest on a prediction for each
+#' case. An algorithm that takes no missing predictor refuses an incomplete case
+#' before it is predicted. A `ConditionalSuperLearner` takes them where its
+#' experts do, and an expert that does not returns `NA` for the cases routed to
+#' it.
 #'
 #' @param x `Supervised` object.
 #' @param newdata tabular data: Cases to predict.
@@ -802,7 +802,16 @@ conformal_cqr <- function(x, newdata, calibration, config, verbosity = 1L) {
 #' @keywords internal
 #' @noRd
 predict_each_case <- function(x, newdata, where) {
-  predicted <- predict(x, newdata = newdata, verbosity = 0L)
+  predicted <- predict_supervised_(
+    x,
+    newdata,
+    verbosity = 0L,
+    where = where,
+    complete = TRUE
+  )
+  if (S7_inherits(x, CalibratedClassification)) {
+    predicted <- calibrated_probabilities(x@calibration_model, predicted)
+  }
   unpredicted <- rowSums(is.na(as.matrix(predicted))) > 0L
   if (any(unpredicted)) {
     rtemis.core::abort(
@@ -834,15 +843,22 @@ predict_each_case <- function(x, newdata, where) {
 #' @param x `Supervised` object.
 #' @param newdata tabular data: Cases to predict.
 #' @param quantiles Numeric (0, 1): Levels, in increasing order.
+#' @param where Character: The data in the message, such as `"`newdata`"`.
 #'
 #' @return Numeric matrix, one row per case and one column per level.
 #'
 #' @author EDG
 #' @keywords internal
 #' @noRd
-supervised_quantiles <- function(x, newdata, quantiles) {
+supervised_quantiles <- function(x, newdata, quantiles, where) {
   check_inherits(newdata, "data.frame")
-  features <- supervised_features(x, newdata, verbosity = 0L)
+  features <- supervised_features(
+    x,
+    newdata,
+    verbosity = 0L,
+    where = where,
+    complete = TRUE
+  )
   # A missing method means this algorithm cannot answer a quantile query from
   # the model it fitted. S7's dispatch error names the backend class, so the
   # message names the algorithm instead.
@@ -1012,9 +1028,6 @@ method(conformal, SupervisedRes) <- function(
     )
   }
 
-  for (model in x@models) {
-    check_new_cases(model, newdata, "`newdata`")
-  }
   n <- conformal_fold_structure(x)
   check_conformal_n(n, config@alpha)
   score <- conformal_score_for(config@score, x@type)

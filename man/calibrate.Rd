@@ -68,7 +68,7 @@ and trained like any other model, and the map is then unconstrained.
 function, so it merges nearby scores into ties, which moves AUC slightly
 in either direction. Fitted probabilities are held at least \code{1 / (2 * n)}
 away from 0 and 1, \code{n} being the number of calibration cases, so a block
-of uniformly labelled cases does not assert certainty.
+of uniformly labeled cases does not assert certainty.
 \item \link{setup_MonotonicHAL} fits a monotonic Highly Adaptive Lasso on the logit
 scale. At its default \code{smoothness_orders = 1} the map is continuous and
 strictly increasing, so it preserves AUC exactly -- but the constraint

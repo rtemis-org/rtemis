@@ -26,8 +26,8 @@ selected during fitting. NULL uses the primary hyperparameters;
 }
 \description{
 Describe a trained supervised model as the Methods and Results sections of
-a paper: the data, preprocessing, algorithm and settings, tuning, evaluation
-design, performance measures and statistical methods, and software, then
+a paper: the data, preprocessing, algorithm with its settings, tuning, evaluation
+design, performance measures, statistical methods, and software, then
 the sample, performance with its uncertainty, the comparison with a
 baseline, and the hyperparameters tuning selected.
 

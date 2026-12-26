@@ -650,7 +650,7 @@ train <- function(
   } else if (type == "Survival") {
     # After the fingerprint, which identifies the data as supplied.
     x <- with_survival_grid(x)
-    survival_times <- outcome_survival_grid(outcome(x))
+    survival_times <- attr(outcome(x), "times", exact = TRUE)
   }
 
   ## Validate hyperparameters against data ----
@@ -1207,22 +1207,14 @@ train <- function(
       hyperparameters@n_workers
     )
     predict_sample <- function(newdata) {
-      if (type == "Survival") {
-        predict_survival(
-          model = model,
-          newdata = newdata,
-          times = survival_times,
-          time_unit = survival_time_unit(x[[ncols]]),
-          execution_config = fit_execution
-        )
-      } else {
-        predict_super(
-          model = model,
-          newdata = newdata,
-          type = type,
-          execution_config = fit_execution
-        )
-      }
+      predict_model(
+        model,
+        newdata,
+        type = type,
+        times = if (type == "Survival") survival_times,
+        time_unit = if (type == "Survival") survival_time_unit(x[[ncols]]),
+        execution_config = fit_execution
+      )
     }
     predicted_training <- predict_sample(x_features)
 
@@ -1517,7 +1509,7 @@ check_survival_resampling <- function(outer_resampling_config, tuner_config) {
 #' @details
 #' Built by a factory because serializing a closure walks
 #' its enclosing environments: a body defined in `train()`'s frame would ship that entire
-#' frame to every worker -- every dataset, config and intermediate it happens to hold.
+#' frame to every worker -- every dataset, config, and intermediate it happens to hold.
 #' This frame holds only what a fold needs.
 #'
 #' `live[["fold"]]` marks the call as a fold for the `train()` that runs inside it, which

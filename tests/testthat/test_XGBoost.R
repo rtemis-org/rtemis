@@ -173,6 +173,136 @@ test_that("tuning selects nrounds and the final fit trains that many", {
   )
 })
 
+test_that("tuning scores each combination at the rounds its folds select", {
+  # The same search with the backend alone: early stopping on each held-out fold
+  # selects the rounds, and a fit of that many rounds predicts the fold.
+  set.seed(5)
+  x <- as.data.frame(matrix(rnorm(200 * 3), 200))
+  x[["y"]] <- x[[1L]] * x[[2L]] + rnorm(200)
+  resampler <- setup_KFold(3L, seed = 4L)
+  model <- train(
+    x,
+    hyperparameters = setup_XGBoost(
+      learning_rate = tune_over(0.1, 0.4),
+      max_depth = 3L,
+      max_nrounds = 100L
+    ),
+    tuner_config = setup_GridSearch(resampler),
+    execution_config = .serial,
+    verbosity = 0L
+  )
+  folds <- resample(x, config = resampler, verbosity = 0L)@resamples
+  matrix_of <- function(cases) {
+    xgboost::xgb.DMatrix(
+      as.matrix(features(x[cases, ])),
+      label = x[["y"]][cases],
+      nthread = 1L
+    )
+  }
+  results <- model@tuner@tuning_results
+  grid <- results[["param_grid"]]
+  for (i in seq_len(nrow(grid))) {
+    by_fold <- vapply(
+      folds,
+      function(training) {
+        held_out <- setdiff(seq_len(nrow(x)), training)
+        fit <- function(...) {
+          xgboost::xgb.train(
+            params = list(
+              objective = "reg:squarederror",
+              learning_rate = grid[["learning_rate"]][[i]],
+              max_depth = 3L,
+              nthread = 1L
+            ),
+            data = matrix_of(training),
+            verbose = 0L,
+            ...
+          )
+        }
+        stopped <- fit(
+          nrounds = 100L,
+          evals = list(validation = matrix_of(held_out)),
+          early_stopping_rounds = 10L
+        )
+        best <- which.min(
+          attr(stopped, "evaluation_log")[["validation_rmse"]]
+        )
+        predicted <- predict(fit(nrounds = best), matrix_of(held_out))
+        c(best, mean((x[["y"]][held_out] - predicted)^2))
+      },
+      numeric(2L)
+    )
+    expect_identical(
+      grid[["nrounds"]][[i]],
+      as.integer(round(mean(by_fold[1L, ])))
+    )
+    expect_equal(
+      results[["validation"]][["mse"]][[i]],
+      mean(by_fold[2L, ]),
+      tolerance = 1e-5
+    )
+  }
+  selected <- which.min(results[["validation"]][["mse"]])
+  for (name in c("learning_rate", "nrounds")) {
+    expect_equal(model@hyperparameters[[name]], grid[[name]][[selected]])
+  }
+})
+
+test_that("force_nrounds holds in tuning, in a set, and with a validation set", {
+  tuner <- setup_GridSearch(setup_KFold(3L, seed = 1L))
+  rounds <- function(model) {
+    as.integer(xgboost::xgb.get.num.boosted.rounds(model@model))
+  }
+  tuned <- train(
+    .regression,
+    hyperparameters = setup_XGBoost(
+      learning_rate = tune_over(0.05, 0.2),
+      force_nrounds = 30L
+    ),
+    tuner_config = tuner,
+    execution_config = .serial,
+    verbosity = 0L
+  )
+  expect_identical(tuned@hyperparameters[["nrounds"]], 30L)
+  expect_identical(rounds(tuned), 30L)
+  expect_false("nrounds" %in% names(tuned@tuner@tuning_results[["param_grid"]]))
+
+  set <- train(
+    .regression,
+    hyperparameters = list(
+      searched = setup_XGBoost(
+        learning_rate = tune_over(0.05, 0.2),
+        max_nrounds = 50L
+      ),
+      forced = setup_XGBoost(force_nrounds = 20L)
+    ),
+    tuner_config = tuner,
+    execution_config = .serial,
+    verbosity = 0L
+  )
+  grid <- set@tuner@tuning_results[["param_grid"]]
+  expect_identical(grid[["nrounds"]][grid[[".variant"]] == "forced"], 20L)
+  expect_false(anyNA(grid[["nrounds"]]))
+
+  # The validation loss rises long before the last round, and every round
+  # predicts.
+  with_validation <- .fit(
+    .regression[1:20, ],
+    dat_validation = .regression[21:32, ],
+    force_nrounds = 60L
+  )
+  expect_identical(rounds(with_validation), 60L)
+  expect_equal(
+    as.numeric(with_validation@predicted_validation),
+    as.numeric(predict(
+      with_validation@model,
+      as.matrix(features(.regression[21:32, ])),
+      iterationrange = c(1L, 60L)
+    )),
+    tolerance = 1e-6
+  )
+})
+
 
 # %% Importance and explanation ----
 test_that("importance covers every predictor", {

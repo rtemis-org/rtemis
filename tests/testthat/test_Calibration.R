@@ -199,7 +199,7 @@ test_that("Neither calibrator returns an exact 0 or 1", {
   # A calibrated probability of exactly 0 or 1 asserts certainty and makes log
   # loss infinite for a single case there whose label disagrees. MonotonicHAL
   # fits on the logit scale and cannot reach either endpoint; Isotonic would
-  # otherwise fit a uniformly-labelled block at exactly 0 or 1 and is bounded
+  # otherwise fit a uniformly-labeled block at exactly 0 or 1 and is bounded
   # away from both. This is a regression test for that failure mode.
   dat <- miscalibrated_scores()
   for (calibrated in list(
@@ -214,7 +214,7 @@ test_that("Neither calibrator returns an exact 0 or 1", {
 test_that("Isotonic bounds probabilities by the calibration set size", {
   # The bound is 1 / (2 * n): half a case, the finest distinction n cases can
   # support. A perfectly separated input is the case that reaches it, since
-  # every block is uniformly labelled.
+  # every block is uniformly labeled.
   n <- 60L
   score <- seq(0.01, 0.99, length.out = n)
   labels <- factor(
@@ -340,6 +340,55 @@ test_that("calibrate() defaults to Isotonic on ClassificationRes", {
   expect_s7_class(cal, CalibratedClassificationRes)
   expect_identical(cal@calibrator, "Isotonic")
   expect_identical(to_json(cal)[["calibrator"]], "Isotonic")
+})
+
+## Resampled predictions ----
+test_that("the calibrated predictions of a resampled model are its held-out cases", {
+  resmod <- train(
+    datc2,
+    hyperparameters = setup_GLM(),
+    outer_resampling_config = setup_KFold(n_resamples = 3L, seed = 1L),
+    verbosity = 0L
+  )
+  cal <- calibrate(
+    resmod,
+    resampler_config = setup_KFold(n_resamples = 4L, seed = 1L),
+    verbosity = 0L
+  )
+  test <- get_predictions(cal, "test", calibrated = TRUE)
+  # Each case of an outer test set is held out by one calibration fit.
+  expect_identical(nrow(test), nrow(datc2))
+  expect_identical(table(test[["true"]]), table(outcome(datc2)))
+  expect_false(anyNA(test))
+  first <- cal@calibration_models[[1L]]
+  rows <- test[test[["resample"]] == test[["resample"]][[1L]], ]
+  expect_identical(
+    rows[["true"]],
+    unlist(unname(first@y_test))
+  )
+  expect_identical(
+    rows[["predicted"]],
+    unlist(unname(first@predicted_test))
+  )
+  expect_identical(
+    rows[[grep("^prob_", names(rows))]],
+    unlist(lapply(unname(first@predicted_prob_test), as.numeric))
+  )
+  # The confusion matrix counts the same predictions.
+  metrics <- get_metrics(cal, "test", calibrated = TRUE)
+  expect_identical(metrics@sample, "Calibrated Test")
+  counts <- table(test[["true"]], test[["predicted"]])
+  expect_equal(
+    sort(as.numeric(as.matrix(metrics@confusion_matrix))),
+    sort(as.numeric(counts))
+  )
+
+  training <- get_predictions(cal, "training", calibrated = TRUE)
+  expect_identical(nrow(training), 3L * nrow(datc2))
+  expect_identical(
+    nrow(get_predictions(cal, calibrated = TRUE)),
+    nrow(training) + nrow(test)
+  )
 })
 
 ## Explicit requests are honored ----

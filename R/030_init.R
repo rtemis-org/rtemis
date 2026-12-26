@@ -644,7 +644,7 @@ explain <- new_generic(
 #' **Which data calibrates.** `calibration` is a tabular dataset holding the
 #' predictors and the outcome, in training shape. Left NULL, a model trained
 #' with `dat_test` calibrates on that split, whose residuals it already stores:
-#' `train()` never fits, tunes or early-stops on `dat_test`. Nothing else is
+#' `train()` never fits, tunes, or early-stops on `dat_test`. Nothing else is
 #' assumed clean -- a validation split may have driven early stopping, and a
 #' model chosen by its test metric has used that split for selection, which
 #' nothing in the object records.
@@ -989,6 +989,14 @@ get_metrics <- new_generic(
 #' fitted values, [stats::fitted()]. A calibrated classifier also stores its
 #' calibrated predictions, selected with `calibrated = TRUE`.
 #'
+#' [calibrate] fits the calibration model of each outer resample of a
+#' `SupervisedRes` model with resampling, on the test predictions of that outer
+#' resample. With `calibrated = TRUE`, the test sample holds the cases each of
+#' these fits left out, and the training sample the cases it was fitted on, so
+#' a case is in the training sample once per fit it entered. The rows follow the
+#' resamples of the calibration, an order other than that of the uncalibrated
+#' predictions.
+#'
 #' `sample = NULL` returns every stored sample, stacked in the order training,
 #' validation, test. The samples are the same ones [get_metrics()] stores
 #' metrics for. Requesting a sample the model does not store raises an error
@@ -1209,7 +1217,7 @@ describe <- new_generic("describe", "x", function(x, verbosity = 1L, ...) {
 #' predictors' results case by case. Balanced accuracy and AUC are compared
 #' with their chance levels (1/K, 0.5) through their intervals:
 #' per-class binomial variances for balanced accuracy, the DeLong method for
-#' AUC. The Brier score, MSE and MAE are compared with a constant baseline
+#' AUC. The Brier score, MSE, and MAE are compared with a constant baseline
 #' (training proportion, training mean) through a paired t interval of the
 #' per-case loss reduction; the skill score is reported as a point estimate.
 #' An interval that cannot be computed -- too few cases, a class absent from
@@ -1237,7 +1245,7 @@ describe <- new_generic("describe", "x", function(x, verbosity = 1L, ...) {
 #' logistic regression (events per variable; see References), reported for
 #' context.
 #'
-#' Preprocessing, decomposition and tuning inside `train()` are fitted on the
+#' Preprocessing, decomposition, and tuning inside `train()` are fitted on the
 #' training cases of each split and only applied to its test cases. Steps
 #' taken before the data is passed to `train()` -- selecting predictors or
 #' transforming cases using all the data, or choosing among models by their
@@ -1392,8 +1400,8 @@ ai_review <- new_generic(
 #'
 #' @description
 #' Describe a trained supervised model as the Methods and Results sections of
-#' a paper: the data, preprocessing, algorithm and settings, tuning, evaluation
-#' design, performance measures and statistical methods, and software, then
+#' a paper: the data, preprocessing, algorithm with its settings, tuning, evaluation
+#' design, performance measures, statistical methods, and software, then
 #' the sample, performance with its uncertainty, the comparison with a
 #' baseline, and the hyperparameters tuning selected.
 #'
@@ -1675,7 +1683,7 @@ method(to_json, S7_object) <- function(x, ...) {
 # %% to_markdown ----
 #' Render a report as Markdown
 #'
-#' Render a writeup, review or AI review as Markdown, the text [write_text]
+#' Render a writeup, review, or AI review as Markdown, the text [write_text]
 #' writes to a file and rtemislive displays. Top-level sections are `##`
 #' headings, so the text can be placed under a title of the reader's choosing.
 #'
@@ -2010,7 +2018,7 @@ get_factor_names <- function(x) {
 #'   function, so it merges nearby scores into ties, which moves AUC slightly
 #'   in either direction. Fitted probabilities are held at least `1 / (2 * n)`
 #'   away from 0 and 1, `n` being the number of calibration cases, so a block
-#'   of uniformly labelled cases does not assert certainty.
+#'   of uniformly labeled cases does not assert certainty.
 #' * [setup_MonotonicHAL] fits a monotonic Highly Adaptive Lasso on the logit
 #'   scale. At its default `smoothness_orders = 1` the map is continuous and
 #'   strictly increasing, so it preserves AUC exactly -- but the constraint

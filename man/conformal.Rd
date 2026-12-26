@@ -52,7 +52,7 @@ did not see.
 \strong{Which data calibrates.} \code{calibration} is a tabular dataset holding the
 predictors and the outcome, in training shape. Left NULL, a model trained
 with \code{dat_test} calibrates on that split, whose residuals it already stores:
-\code{train()} never fits, tunes or early-stops on \code{dat_test}. Nothing else is
+\code{train()} never fits, tunes, or early-stops on \code{dat_test}. Nothing else is
 assumed clean -- a validation split may have driven early stopping, and a
 model chosen by its test metric has used that split for selection, which
 nothing in the object records.

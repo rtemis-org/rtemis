@@ -40,6 +40,12 @@
 .pointers <- function(ops) paste0("/preprocessor_config/", ops)
 
 
+# The dtype of the column `item` as the run reads it.
+EFFECTIVE_DTYPE <- "if character2factor and item.dtype === 'string'
+               then 'categorical'
+               else item.dtype"
+
+
 # %% Bindings ----
 # Evaluated once per validation, in order. A binding exists where a quantity is
 # read more than once -- `min_class_n` appears in a condition, in the evidence
@@ -122,9 +128,7 @@ CHECKS_LET <- list(
     "survival_columns",
     where = "item.name === outcome.time",
     select = list(
-      dtype = "if character2factor and item.dtype === 'string'
-               then 'categorical'
-               else item.dtype"
+      dtype = EFFECTIVE_DTYPE
     )
   ),
   scan(
@@ -132,9 +136,7 @@ CHECKS_LET <- list(
     "survival_columns",
     where = "item.name === outcome.event",
     select = list(
-      dtype = "if character2factor and item.dtype === 'string'
-               then 'categorical'
-               else item.dtype",
+      dtype = EFFECTIVE_DTYPE,
       n_distinct = "item.n_distinct"
     )
   ),
@@ -205,9 +207,7 @@ CHECKS_LET <- list(
     ),
     select = list(
       name = "item.name",
-      dtype = "if character2factor and item.dtype === 'string'
-               then 'categorical'
-               else item.dtype",
+      dtype = EFFECTIVE_DTYPE,
       n_distinct = "item.n_distinct",
       n_missing = "item.n_missing"
     )

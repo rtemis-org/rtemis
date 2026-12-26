@@ -539,10 +539,8 @@ strat_groups_survival <- function(y, strat_n_bins, min_size = 1L) {
     ))
     # Interior breaks alone: `findInterval()` numbers the intervals from 0.
     interior <- breaks[-c(1L, length(breaks))]
-    bin <- match(
-      findInterval(time[in_status], interior, left.open = TRUE),
-      sort(unique(findInterval(time[in_status], interior, left.open = TRUE)))
-    )
+    interval <- findInterval(time[in_status], interior, left.open = TRUE)
+    bin <- match(interval, sort(unique(interval)))
     groups[in_status] <- n_groups + bin
     n_groups <- n_groups + max(bin)
     n_bins <- max(n_bins, max(bin))

@@ -72,7 +72,7 @@ review_balanced_accuracy_interval <- function(hits, totals, level) {
 # %% review_auc_delong ----
 #' AUC and its DeLong interval
 #'
-#' DeLong, DeLong and Clarke-Pearson (1988), with midranks for ties. The
+#' DeLong, DeLong, and Clarke-Pearson (1988), with midranks for ties. The
 #' estimated variance is zero at complete separation (AUC 0 or 1), where the
 #' normal approximation gives no usable interval; the bounds are then `NA`.
 #'
@@ -80,7 +80,7 @@ review_balanced_accuracy_interval <- function(hits, totals, level) {
 #' @param positive Logical vector: Whether each case is positive.
 #' @param level Numeric (0, 1): Confidence level.
 #'
-#' @return Numeric vector of length 3: AUC, lower and upper bound, the bounds
+#' @return Numeric vector of length 3: AUC, lower bound, and upper bound, the bounds
 #'   clipped to \[0, 1\]; AUC `NA` with fewer than two cases in either class,
 #'   bounds `NA` also at zero estimated variance.
 #'
@@ -142,7 +142,8 @@ review_mean_interval <- function(v, level) {
 #' @param loss_baseline Numeric vector: Per-case loss of the baseline.
 #' @param level Numeric (0, 1): Confidence level.
 #'
-#' @return Numeric vector of length 3: mean reduction, lower and upper bound.
+#' @return Numeric vector of length 3: mean reduction, lower bound, and
+#'   upper bound.
 #'
 #' @author EDG
 #' @keywords internal
@@ -427,7 +428,7 @@ review_pool <- function(folds, name) {
 #' @param level Numeric (0, 1): Confidence level.
 #'
 #' @return Named list: for each metric with an interval, a numeric vector of
-#'   estimate, lower and upper bound.
+#'   estimate, lower bound, and upper bound.
 #'
 #' @author EDG
 #' @keywords internal
@@ -656,7 +657,7 @@ review_sample <- function(x, folds, minority) {
 
 
 # %% review_sample_findings ----
-#' Sample-size, resampling and dimensionality findings
+#' Sample-size, resampling, and dimensionality findings
 #'
 #' @param x `Supervised` or `SupervisedRes` object.
 #' @param sample List: The review's `sample`.
@@ -914,7 +915,7 @@ review_sample_findings <- function(x, sample, context) {
 #'
 #' @param x `Supervised` object.
 #' @param training Numeric: Training value of the headline metric.
-#' @param interval Numeric vector: Estimate, lower and upper bound of the test
+#' @param interval Numeric vector: Estimate, lower bound, and upper bound of the test
 #'   headline metric.
 #' @param higher_is_better Logical: Direction of the headline metric.
 #' @param headline_label Character: Label of the headline metric.
@@ -1242,7 +1243,7 @@ method(review, SupervisedRes) <- function(
 #' @keywords internal
 #' @noRd
 review_supervised <- function(x, confidence_level, min_cases_per_predictor) {
-  check_task_supported(x@type, "review")
+  check_task_supported(x@type, "review", supported = REVIEWED_TYPES)
   confidence_level <- confidence_level %||% 0.95
   min_cases_per_predictor <- min_cases_per_predictor %||% 10
   check_unit_open_scalar(confidence_level)
@@ -1524,7 +1525,7 @@ review_fold_baseline <- function(f, binclasspos) {
 #' A single split is compared with inference: the exact McNemar test for
 #' accuracy, the interval of balanced accuracy and AUC against their chance
 #' level, and paired t intervals of the per-case loss reduction for the Brier
-#' score, MSE and MAE. Each verdict is two-sided at the review's confidence
+#' score, MSE, and MAE. Each verdict is two-sided at the review's confidence
 #' level. A resampled model is described: the mean over resamples of the
 #' model's and the baseline's values, their mean difference, and the number
 #' of resamples where the model did better; no verdict, the resamples being

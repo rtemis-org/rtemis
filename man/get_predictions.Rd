@@ -36,6 +36,14 @@ predictions of each outer resample. The training predictions are the model's
 fitted values, \code{\link[stats:fitted]{stats::fitted()}}. A calibrated classifier also stores its
 calibrated predictions, selected with \code{calibrated = TRUE}.
 
+\link{calibrate} fits the calibration model of each outer resample of a
+\code{SupervisedRes} model with resampling, on the test predictions of that outer
+resample. With \code{calibrated = TRUE}, the test sample holds the cases each of
+these fits left out, and the training sample the cases it was fitted on, so
+a case is in the training sample once per fit it entered. The rows follow the
+resamples of the calibration, an order other than that of the uncalibrated
+predictions.
+
 \code{sample = NULL} returns every stored sample, stacked in the order training,
 validation, test. The samples are the same ones \code{\link[=get_metrics]{get_metrics()}} stores
 metrics for. Requesting a sample the model does not store raises an error

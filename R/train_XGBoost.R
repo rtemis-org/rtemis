@@ -22,45 +22,67 @@ XGBOOST_TASK_OBJECTIVES <- list(
 )
 
 
-# %% xgboost_objective ----
-#' Objective of an XGBoost fit
+# %% xgboost_objectives ----
+#' Objectives of XGBoost that fit an outcome
 #'
-#' @param objective Optional Character: Objective set by the user.
-#' @param type Character \{"Classification", "Regression", "Survival"\}: Task.
-#' @param n_classes Integer: Number of outcome classes, 1 outside
-#' classification.
+#' @param x tabular data: Training data, outcome last.
 #'
-#' @return Character: Objective, set from the task where `objective` is NULL.
+#' @return Character: Objectives, the default first.
 #'
 #' @author EDG
 #' @keywords internal
 #' @noRd
-xgboost_objective <- function(objective, type, n_classes) {
-  allowed <- XGBOOST_TASK_OBJECTIVES[[type]]
-  if (type == "Classification") {
+xgboost_objectives <- function(x) {
+  type <- supervised_type(x)
+  if (type == "Classification" && nlevels(outcome(x)) > 2L) {
     # `multi:softprob` fits two classes as well; `binary:logistic` fits only
     # two.
-    allowed <- if (n_classes > 2L) "multi:softprob" else allowed
+    return("multi:softprob")
   }
-  if (is.null(objective)) {
-    return(allowed[[1L]])
-  }
-  if (!objective %in% allowed) {
+  XGBOOST_TASK_OBJECTIVES[[type]]
+} # /rtemis::xgboost_objectives
+
+
+# %% validate_hyperparameters.XGBoostHyperparameters ----
+#' Validate XGBoost hyperparameters against the data
+#'
+#' `objective` must fit the outcome. `monotone_constraints` is checked by
+#' `check_data_bounds()`.
+#'
+#' @param hyperparameters `XGBoostHyperparameters`: Hyperparameters to check.
+#' @param x tabular data: Training data.
+#'
+#' @return `hyperparameters`, invisibly.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+method(validate_hyperparameters, XGBoostHyperparameters) <- function(
+  hyperparameters,
+  x
+) {
+  check_data_bounds(hyperparameters, x)
+  objective <- hyperparameters[["objective"]]
+  allowed <- xgboost_objectives(x)
+  if (!is.null(objective) && !objective %in% allowed) {
+    type <- supervised_type(x)
     rtemis.core::abort(
       "`objective` must be ",
       if (length(allowed) > 1L) "one of ",
       paste0("\"", allowed, "\"", collapse = ", "),
       " for this outcome (",
       tolower(type),
-      if (type == "Classification") paste0(" of ", n_classes, " classes"),
+      if (type == "Classification") {
+        paste0(" of ", nlevels(outcome(x)), " classes")
+      },
       "), not \"",
       objective,
       "\".\nLeave `objective` unset to set it from the outcome.",
       class = c("rtemis_value_error", "rtemis_input_error")
     )
   }
-  objective
-} # /rtemis::xgboost_objective
+  invisible(hyperparameters)
+} # /rtemis::validate_hyperparameters.XGBoostHyperparameters
 
 
 # %% xgboost_matrix ----
@@ -177,43 +199,21 @@ method(train_, XGBoostHyperparameters) <- function(
   type <- supervised_type(x)
   y <- outcome(x)
   n_classes <- if (type == "Classification") nlevels(y) else 1L
-  hyperparameters@objective <- xgboost_objective(
-    hyperparameters[["objective"]],
-    type = type,
-    n_classes = n_classes
-  )
+  if (is.null(hyperparameters[["objective"]])) {
+    hyperparameters@objective <- xgboost_objectives(x)[[1L]]
+  }
 
   ## Preprocess & create matrices ----
-  features_training <- features(x)
-  features_validation <- if (!is.null(dat_validation)) features(dat_validation)
-  categorical <- names(features_training)[vapply(
-    features_training,
-    is.factor,
-    logical(1L)
-  )]
-  prp <- NULL
-  if (length(categorical) > 0L) {
-    prp <- preprocess(
-      features_training,
-      config = setup_Preprocessor(
-        factor2integer = TRUE,
-        factor2integer_startat0 = TRUE
-      ),
-      dat_validation = features_validation,
-      verbosity = verbosity
-    )
-    if (is.null(dat_validation)) {
-      features_training <- prp@preprocessed
-    } else {
-      features_training <- prp@preprocessed[["training"]]
-      features_validation <- prp@preprocessed[["validation"]]
-    }
-  }
+  coded <- factors_to_codes(
+    features(x),
+    dat_validation = if (!is.null(dat_validation)) features(dat_validation),
+    verbosity = verbosity
+  )
   n_threads <- prop(hyperparameters, "n_workers")
   evals <- list(
     training = xgboost_matrix(
-      features_training,
-      categorical = categorical,
+      coded[["training"]],
+      categorical = coded[["factors"]],
       y = y,
       weights = weights,
       n_threads = n_threads
@@ -221,8 +221,8 @@ method(train_, XGBoostHyperparameters) <- function(
   )
   if (!is.null(dat_validation)) {
     evals[["validation"]] <- xgboost_matrix(
-      features_validation,
-      categorical = categorical,
+      coded[["validation"]],
+      categorical = coded[["factors"]],
       y = outcome(dat_validation),
       n_threads = n_threads
     )
@@ -277,7 +277,11 @@ method(train_, XGBoostHyperparameters) <- function(
   check_inherits(model, "xgb.Booster")
   # `train()` adopts the returned hyperparameters, so the fitted model reports
   # the objective it used.
-  list(model = model, preprocessor = prp, hyperparameters = hyperparameters)
+  list(
+    model = model,
+    preprocessor = coded[["preprocessor"]],
+    hyperparameters = hyperparameters
+  )
 } # /rtemis::train_.XGBoostHyperparameters
 
 
@@ -444,47 +448,14 @@ method(varimp_super, class_xgb.Booster) <- function(model) {
     ),
     error = function(e) NULL
   )
-  complete <- function(column) {
-    out <- numeric(length(features))
-    if (!is.null(vi) && NROW(vi) > 0L) {
-      out[match(vi[["Feature"]], features)] <- vi[[column]]
-    }
-    out
-  }
-  omitted <- " Predictors in no split have importance zero."
-  VariableImportance(
-    measures = list(
-      Gain = importance_measure(
-        features,
-        complete("Gain"),
-        kind = "split_gain",
-        description = paste0(
-          "Share of the total gain of all splits, over all trees, that comes ",
-          "from splits on the predictor, on the training cases (xgboost).",
-          omitted
-        )
-      ),
-      Cover = importance_measure(
-        features,
-        complete("Cover"),
-        kind = "split_cover",
-        description = paste0(
-          "Share of the second-order gradient statistic of the training cases ",
-          "reaching split nodes, summed over all splits of all trees, that ",
-          "reaches splits on the predictor (xgboost).",
-          omitted
-        )
-      ),
-      Frequency = importance_measure(
-        features,
-        complete("Frequency"),
-        kind = "split_frequency",
-        description = paste0(
-          "Share of all splits, over all trees, that use the predictor ",
-          "(xgboost).",
-          omitted
-        )
-      )
+  boosting_importance(
+    features,
+    vi,
+    backend = "xgboost",
+    cover = paste0(
+      "Share of the second-order gradient statistic of the training cases ",
+      "reaching split nodes, summed over all splits of all trees, that ",
+      "reaches splits on the predictor"
     )
   )
 } # /rtemis::varimp_super.class_xgb.Booster
@@ -523,25 +494,7 @@ method(explain_super, class_xgb.Booster) <- function(
   type,
   verbosity = 0L
 ) {
-  if (!identical(estimator, "TreeSHAP")) {
-    rtemis.core::abort(
-      "`estimator` must be \"TreeSHAP\" for the exact explanation of an ",
-      "XGBoost model, not \"",
-      estimator,
-      "\".",
-      class = c("rtemis_unsupported_error", "rtemis_input_error")
-    )
-  }
-  if (!identical(perturbation, "conditional")) {
-    rtemis.core::abort(
-      "`perturbation` must be \"conditional\" for the TreeSHAP explanation of ",
-      "an XGBoost model, not \"",
-      perturbation,
-      "\".\nUse `setup_SHAP(perturbation = \"conditional\")`, or ",
-      "`setup_SHAP(estimator = \"kernel\", perturbation = \"interventional\")`.",
-      class = c("rtemis_unsupported_error", "rtemis_input_error")
-    )
-  }
+  check_shap_tree(estimator, perturbation, "XGBoost")
   contrib <- xgboost_predict(model, newdata, type = "contrib")
   margin <- xgboost_predict(model, newdata, type = "raw")
   n_cases <- NROW(newdata)

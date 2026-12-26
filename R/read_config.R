@@ -251,7 +251,7 @@ check_no_settings_key <- function(x, key, discriminator, label) {
 #' @param valid Character: Keys this config declares.
 #' @param label Character: The config's name, for the error message.
 #'
-#' @return `x`, invisibly. Throws if any key is unknown.
+#' @return `x`, invisibly. Throws if any key is unknown or empty.
 #'
 #' @author EDG
 #' @keywords internal
@@ -261,7 +261,19 @@ check_wire_keys <- function(x, valid, label) {
   if (is.null(nms)) {
     return(invisible(x))
   }
-  unknown <- setdiff(nms[nzchar(nms)], c(valid, nms[startsWith(nms, "$")]))
+  # `do.call()` would match a value without a key by its position.
+  if (!all(nzchar(nms))) {
+    rtemis.core::abort(
+      "Each value of the ",
+      label,
+      " must have a key; ",
+      sum(!nzchar(nms)),
+      ngettext(sum(!nzchar(nms)), " has", " have"),
+      " none.",
+      class = c("rtemis_value_error", "rtemis_input_error")
+    )
+  }
+  unknown <- setdiff(nms, c(valid, nms[startsWith(nms, "$")]))
   if (length(unknown) == 0L) {
     return(invisible(x))
   }
