@@ -2,8 +2,6 @@
 # ::rtemis::
 # 2026- EDG rtemis.org
 
-# spec: rtemis/read-urls#hugging-face-datasets
-
 # %% is_hf ----
 #' Test whether a path is a Hugging Face `hf://` path
 #'

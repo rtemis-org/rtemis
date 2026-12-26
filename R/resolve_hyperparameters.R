@@ -14,8 +14,6 @@
 # reports such a value with origin "derived", except for a property declared
 # `default_on_null` (a task-type default such as LightGBM's `objective` or an
 # MLP's `loss`), which `value_origin()` reports as "default".
-#
-# spec: rtemis/writeup
 
 # %% hyperparameter_in_effect ----
 #' Whether a hyperparameter has an effect under its siblings' values

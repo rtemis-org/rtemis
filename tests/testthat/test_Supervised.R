@@ -5620,7 +5620,7 @@ test_that("a meta learner's record carries one block per library entry", {
   #
   # `record()` rather than `outdir`: writing a record validates it against the
   # *published* schemas, which will not know these algorithms until they are
-  # published (`spec: rtemis/superlearner`, step 9).
+  # published.
   payload <- record(mod_r_sl)[["hyperparameters"]]
   # Every property the leaf schema declares, inherited ones included: these come
   # from three different levels of the class hierarchy.

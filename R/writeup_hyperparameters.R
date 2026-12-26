@@ -12,8 +12,6 @@
 # tuned or specified, and run state selected during fitting; the supplement
 # lists every hyperparameter that applies to the fit. Every cell is a template
 # of values-table tokens.
-#
-# spec: rtemis/writeup#hyperparameter-tables
 
 # %% WRITEUP_HP_ORIGIN_SOURCES ----
 # Record origin to table source.

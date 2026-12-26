@@ -18,7 +18,7 @@
 #     default has been through a JSON encoder.
 #
 # A schema alone is not sufficient to rebuild a class: `default` is not a
-# schema keyword (`spec: rtemis/config-artifacts`), so defaults arrive
+# schema keyword, so defaults arrive
 # separately, from the artifact `data-raw/generate_defaults.R` publishes, and
 # `defaults` is an argument here. A port reads the two artifacts the same way.
 
