@@ -389,6 +389,14 @@
         {
           "class": "ConditionalSuperLearnerHyperparameters",
           "description": "Conditional SuperLearner: an oracle routes each case to one of a library of experts."
+        },
+        {
+          "class": "AFTHyperparameters",
+          "description": "Accelerated failure time model."
+        },
+        {
+          "class": "XGBoostHyperparameters",
+          "description": "XGBoost gradient boosting."
         }
       ]
     },
@@ -463,6 +471,26 @@
       "title": "rtemis SupervisedRes",
       "description": "Portable supervised results aggregated over successful resamples."
     },
+    "survival": {
+      "class": "Survival",
+      "title": "rtemis Survival",
+      "description": "Portable survival result."
+    },
+    "survivaloutcome": {
+      "class": "SurvivalOutcome",
+      "title": "rtemis SurvivalOutcome",
+      "description": "Right-censored survival outcome of one sample: a time and an event indicator per case."
+    },
+    "survivalprediction": {
+      "class": "SurvivalPrediction",
+      "title": "rtemis SurvivalPrediction",
+      "description": "Survival prediction for one sample: a relative risk, a median time to event, and a survival curve per case."
+    },
+    "survivalres": {
+      "class": "SurvivalRes",
+      "title": "rtemis SurvivalRes",
+      "description": "Portable survival results aggregated over successful resamples."
+    },
     "variableimportance": {
       "class": "VariableImportance",
       "title": "rtemis VariableImportance",
@@ -512,6 +540,11 @@
       "class": "ClusteringMetrics",
       "title": "rtemis ClusteringMetrics",
       "description": "Clustering metrics: a single-row table of measure values beside a row of statuses saying why each holds what it does. Every measure is declared for every algorithm, so one an algorithm cannot support is null with a status of \"unsupported\" rather than an absent column; null alone does not distinguish a measure that was computed and came out undefined from one not requested."
+    },
+    "survivaloutcomeconfig": {
+      "class": "SurvivalOutcomeConfig",
+      "title": "rtemis SurvivalOutcomeConfig",
+      "description": "Language-independent config naming the two columns that hold a right-censored survival outcome: the time and the event indicator."
     },
     "decompositionmetrics": {
       "class": "DecompositionMetrics",
@@ -587,6 +620,16 @@
       "class": "ImportanceMeasure",
       "title": "rtemis ImportanceMeasure",
       "description": "One variable importance measure of a fitted model: what it quantifies, the cases it is computed on, whether it is signed or depends on predictor units, how it ranks predictors, and its value for each predictor or model term."
+    },
+    "survivalmetrics": {
+      "class": "SurvivalMetrics",
+      "title": "rtemis SurvivalMetrics",
+      "description": "Survival metrics for one sample: a single-row table of the concordance index and the integrated Brier score, with the last time the score is integrated to. Every cell is nullable, a metric being undefined for some samples."
+    },
+    "survivalmetricsres": {
+      "class": "SurvivalMetricsRes",
+      "title": "rtemis SurvivalMetricsRes",
+      "description": "Survival metrics aggregated across resamples: each resample's metrics, plus their mean and standard deviation."
     }
   }
 }

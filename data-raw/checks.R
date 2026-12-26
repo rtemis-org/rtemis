@@ -63,14 +63,28 @@ CHECKS_LET <- list(
   # circularity: whether the pass continues cannot depend on the name the
   # convention would have supplied.
   scan("named_matches", "profile.columns", where = "item.name === outcome"),
+  # A survival outcome is an object naming two columns, so it has no single
+  # name: `outcome_name` is null, the rules about one outcome column do not
+  # apply, and the survival rules read these bindings.
+  expr("outcome_is_survival", "outcome.time !== null", "boolean"),
+  scan(
+    "survival_columns",
+    "profile.columns",
+    where = "outcome_is_survival
+             and (item.name === outcome.time or item.name === outcome.event)"
+  ),
+  expr("n_survival_columns", "count(survival_columns)", "number"),
   expr(
     "outcome_resolvable",
-    "outcome === null or count(named_matches) === 1",
+    "outcome === null
+     or count(named_matches) === 1
+     or n_survival_columns === 2",
     "boolean"
   ),
   expr(
     "outcome_name",
-    "if outcome !== null then outcome
+    "if outcome_is_survival then null
+     else if outcome !== null then outcome
      else if supervised and n_columns >= 2 then last_column
      else null",
     "any"
@@ -98,6 +112,36 @@ CHECKS_LET <- list(
   expr("outcome_n_distinct", 'first(outcome_columns, "n_distinct")', "any"),
   expr("outcome_n_missing", 'first(outcome_columns, "n_missing")', "any"),
   expr("outcome_is_categorical", "outcome_dtype === 'categorical'", "boolean"),
+  expr(
+    "survival_resolved",
+    "outcome_is_survival and n_survival_columns === 2",
+    "boolean"
+  ),
+  scan(
+    "time_columns",
+    "survival_columns",
+    where = "item.name === outcome.time",
+    select = list(
+      dtype = "if character2factor and item.dtype === 'string'
+               then 'categorical'
+               else item.dtype"
+    )
+  ),
+  scan(
+    "event_columns",
+    "survival_columns",
+    where = "item.name === outcome.event",
+    select = list(
+      dtype = "if character2factor and item.dtype === 'string'
+               then 'categorical'
+               else item.dtype",
+      n_distinct = "item.n_distinct"
+    )
+  ),
+  expr("time_dtype", 'first(time_columns, "dtype")', "any"),
+  expr("event_dtype", 'first(event_columns, "dtype")', "any"),
+  expr("event_n_distinct", 'first(event_columns, "n_distinct")', "any"),
+  expr("survival_n_missing", 'sum(survival_columns, "n_missing")', "number"),
 
   # Predictors: what the run will train on.
   #
@@ -148,6 +192,9 @@ CHECKS_LET <- list(
     "profile.columns",
     where = paste0(
       "item.name !== outcome_name
+             and not (outcome_is_survival
+                      and (item.name === outcome.time
+                           or item.name === outcome.event))
              and (selected_features === null
                   or item.name in selected_features)
              and (selected_features !== null
@@ -199,6 +246,7 @@ CHECKS_LET <- list(
     "any"
   ),
   expr("does_regression", 'first(algorithm_traits, "regression")', "any"),
+  expr("does_survival", 'first(algorithm_traits, "survival")', "any"),
 
   # Preprocessing, read off the resolved config. A block that is absent reads
   # as null throughout, which is the same answer the reference implementation
@@ -371,7 +419,9 @@ CHECKS_RULES <- list(
   rule(
     id = "OUTCOME_MISSING/not-a-column",
     code = "OUTCOME_MISSING",
-    condition = "outcome !== null and count(named_matches) === 0",
+    condition = "outcome !== null
+                 and not outcome_is_survival
+                 and count(named_matches) === 0",
     severity = "error",
     evidence = list(
       outcome = "outcome",
@@ -379,6 +429,19 @@ CHECKS_RULES <- list(
     ),
     slots = list(column_labels = 'pluck(column_labels, "label")'),
     message = "Outcome column '{outcome}' is not in the data. Columns are: {column_labels}."
+  ),
+  rule(
+    id = "OUTCOME_MISSING/not-two-survival-columns",
+    code = "OUTCOME_MISSING",
+    condition = "outcome_is_survival and n_survival_columns !== 2",
+    severity = "error",
+    evidence = list(
+      time = "outcome.time",
+      event = "outcome.event",
+      columns = 'pluck(profile.columns, "name")'
+    ),
+    slots = list(column_labels = 'pluck(column_labels, "label")'),
+    message = "A survival outcome must name two columns of the data, its time and its event; the config names '{time}' and '{event}'. Columns are: {column_labels}."
   ),
 
   # %% OUTCOME_TYPE_MISMATCH ----
@@ -394,6 +457,25 @@ CHECKS_RULES <- list(
     severity = "error",
     evidence = list(outcome = "outcome_name", outcome_dtype = "outcome_dtype"),
     message = "Outcome '{outcome}' holds {outcome_dtype} values; rtemis requires an integer, numeric, or factor outcome. Convert it to a factor to classify, or to a number to regress."
+  ),
+  rule(
+    id = "OUTCOME_TYPE_MISMATCH/algorithm-needs-survival",
+    code = "OUTCOME_TYPE_MISMATCH",
+    applies_when = paste0(
+      "outcome_resolvable and outcome_resolved and (outcome_dtype in ",
+      .array(SUPERVISED_OUTCOME_DTYPES),
+      ")"
+    ),
+    condition = "does_survival === true
+                 and does_classification === false
+                 and does_regression === false",
+    severity = "error",
+    evidence = list(
+      outcome = "outcome_name",
+      outcome_dtype = "outcome_dtype",
+      algorithm = "algorithm"
+    ),
+    message = "Algorithm {algorithm} needs a survival outcome, but outcome '{outcome}' is one column of {outcome_dtype} values. Name the time and event columns in `outcome`."
   ),
   # A warning, not an error: `train()` ignores `positive_class` on a numeric
   # outcome and completes, so stopping the run would reject a config that
@@ -463,6 +545,44 @@ CHECKS_RULES <- list(
     message = "Config declares regression (algorithm {algorithm}) but outcome '{outcome}' holds {outcome_dtype} values, which rtemis reads as classification."
   ),
 
+  # The time and event columns, each checked for what `survival_outcome()`
+  # accepts. Whether every time is above 0 is not in the profile.
+  rule(
+    id = "OUTCOME_TYPE_MISMATCH/survival-time",
+    code = "OUTCOME_TYPE_MISMATCH",
+    applies_when = "outcome_resolvable and survival_resolved",
+    condition = paste0("not (time_dtype in ", .array(NUMERIC_DTYPES), ")"),
+    severity = "error",
+    evidence = list(outcome = "outcome.time", outcome_dtype = "time_dtype"),
+    message = "Time column '{outcome}' holds {outcome_dtype} values; it must hold numbers greater than 0."
+  ),
+  rule(
+    id = "OUTCOME_TYPE_MISMATCH/survival-event",
+    code = "OUTCOME_TYPE_MISMATCH",
+    applies_when = "outcome_resolvable and survival_resolved",
+    condition = paste0(
+      "not (event_dtype in ",
+      .array(SURVIVAL_EVENT_DTYPES),
+      ") or event_n_distinct > 2"
+    ),
+    severity = "error",
+    evidence = list(
+      outcome = "outcome.event",
+      outcome_dtype = "event_dtype",
+      n_distinct = "event_n_distinct"
+    ),
+    message = "Event column '{outcome}' holds {n_distinct} distinct {outcome_dtype} values; it must hold true or 1 for an event and false or 0 for a censored case."
+  ),
+  rule(
+    id = "OUTCOME_TYPE_MISMATCH/algorithm-lacks-survival",
+    code = "OUTCOME_TYPE_MISMATCH",
+    applies_when = "outcome_resolvable and survival_resolved",
+    condition = "does_survival === false",
+    severity = "error",
+    evidence = list(algorithm = "algorithm"),
+    message = "Algorithm {algorithm} does not support a survival outcome."
+  ),
+
   # %% RESAMPLE_MIN_CLASS ----
   # The profile omits level counts above `PROFILE_MAX_LEVELS`, so the check
   # cannot run rather than passing. Saying so is the point: a silent skip is
@@ -530,6 +650,16 @@ CHECKS_RULES <- list(
       n_rows = "profile.n_rows"
     ),
     message = "The {type} resampler at `{resampler}` needs at least 2 rows; the data has {n_rows}."
+  ),
+  rule(
+    id = "RESAMPLE_N_ROWS/survival-leave-one-out",
+    code = "RESAMPLE_N_ROWS",
+    over = "resamplers",
+    applies_when = "outcome_resolvable and survival_resolved",
+    condition = "item.value.type === 'LOOCV'",
+    severity = "error",
+    evidence = list(resampler = "item.pointer", type = "item.value.type"),
+    message = "The {type} resampler at `{resampler}` tests on one case at a time; the metrics of a survival model need more than one case in each test set."
   ),
   rule(
     id = "RESAMPLE_N_ROWS/more-folds-than-rows",
@@ -845,6 +975,20 @@ CHECKS_RULES <- list(
       n_rows = "profile.n_rows"
     ),
     message = "Outcome '{outcome}' has {n_missing} missing {n_missing|value|values}. Preprocessing transforms features, so no setting removes them: drop those rows before training."
+  ),
+  rule(
+    id = "MISSING_INCOMPATIBLE/survival-outcome-has-gaps",
+    code = "MISSING_INCOMPATIBLE",
+    applies_when = "outcome_resolvable and survival_resolved",
+    condition = "survival_n_missing > 0",
+    severity = "error",
+    evidence = list(
+      time = "outcome.time",
+      event = "outcome.event",
+      n_missing = "survival_n_missing",
+      n_rows = "profile.n_rows"
+    ),
+    message = "Outcome columns '{time}' and '{event}' have {n_missing} missing {n_missing|value|values}. Preprocessing transforms features, so no setting removes them: drop those rows before training."
   ),
   rule(
     id = "MISSING_INCOMPATIBLE/complete-cases-leaves-nothing",

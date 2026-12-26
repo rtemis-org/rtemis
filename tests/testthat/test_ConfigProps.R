@@ -1132,7 +1132,8 @@ test_that("the tuning schema declares the score tables it emits", {
   # A candidate row is closed, so an undeclared metric is an error rather than
   # something a reader silently drops.
   branches <- sch[["properties"]][["training"]][["oneOf"]]
-  expect_length(branches, 2L)
+  # One for each task.
+  expect_length(branches, length(SUPERVISED_TYPES))
   for (branch in branches) {
     expect_false(branch[["items"]][["additionalProperties"]])
     expect_true("param_combo_id" %in% names(branch[["items"]][["properties"]]))

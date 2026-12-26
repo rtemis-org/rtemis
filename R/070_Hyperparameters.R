@@ -1366,6 +1366,9 @@ CARTHyperparameters <- schema_class(
 #'
 #' Get more information from [rpart::rpart] and [rpart::rpart.control].
 #'
+#' For a survival outcome, `method = "auto"` fits an exponential survival tree, whose leaves
+#' estimate an event rate relative to the whole sample.
+#'
 #' @param cp (Tunable) Numeric [0, Inf): Complexity parameter.
 #' @param maxdepth (Tunable) Integer \[1, 30\]: Maximum depth of tree.
 #' @param minsplit (Tunable) Integer [1, Inf): Minimum number of observations in a node to split.
@@ -2721,6 +2724,8 @@ GLMNETHyperparameters <- schema_class(
 #' Setup hyperparameters for GLMNET training.
 #'
 #' Get more information from [glmnet::glmnet].
+#'
+#' For a survival outcome, an unset `family` fits a Cox proportional hazards model.
 #'
 #' @param alpha (Tunable) Numeric \[0, 1\]: Elastic net mixing parameter.
 #' @param family Optional Character \{"gaussian", "binomial", "poisson", "multinomial", "cox", "mgaussian"\}: Family. NULL = set from outcome type.
@@ -7022,6 +7027,8 @@ RangerHyperparameters <- schema_class(
 #'
 #' Get more information from [ranger::ranger].
 #'
+#' For a survival outcome, the forest averages the survival curves of its trees.
+#'
 #' @param num_trees (Tunable) Integer [1, Inf): Number of trees.
 #' @param mtry (Tunable) Optional Integer [1, Inf): Number of features to consider at each split.
 #' @param importance Character \{"none", "impurity", "impurity_corrected", "permutation"\}: Variable importance mode. "impurity" is the Gini index for classification, the response variance for regression.
@@ -7750,6 +7757,398 @@ setup_NNLS <- function(normalize = TRUE, ifw = FALSE) {
   apply_setup_defaults(NNLSHyperparameters)
   NNLSHyperparameters(normalize = normalize, ifw = ifw)
 } # /rtemis::setup_NNLS
+
+
+# %% AFTHyperparameters ----
+# Distributions of a positive time that `survival::survreg()` fits.
+AFT_DISTRIBUTIONS <- c("weibull", "exponential", "lognormal", "loglogistic")
+
+#' @title AFTHyperparameters
+#'
+#' @description
+#' Hyperparameters subclass for the parametric accelerated failure time model.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+AFTHyperparameters <- schema_class(
+  name = "AFTHyperparameters",
+  parent = Hyperparameters,
+  properties = list(
+    algorithm = prop_algorithm("AFT"),
+    distribution = prop_string(
+      "weibull",
+      enum = AFT_DISTRIBUTIONS,
+      tunable = TRUE,
+      description = "Distribution of the time to event given the predictors."
+    )
+  ),
+  reporting = list(primary = "distribution"),
+  publication = SchemaPublication(
+    role = "leaf",
+    description = "Accelerated failure time model.",
+    order = 28L
+  )
+) # /rtemis::AFTHyperparameters
+
+
+# %% setup_AFT ----
+#' Setup AFT Hyperparameters
+#'
+#' Setup hyperparameters for training a parametric accelerated failure time
+#' model with [survival::survreg].
+#'
+#' @details
+#' The model is linear in the logarithm of time: each predictor multiplies the
+#' time to event by a constant factor. It supports survival outcomes only (see
+#' [set_survival_outcome]).
+#'
+#' An AFT model predicts the time to event itself, in the unit of the outcome.
+#' Its survival curve is a formula in time and extends past the follow-up of the
+#' training set. A median time later than the last observed time is an
+#' extrapolation that rests on `distribution`.
+#'
+#' The distributions differ in the shape of the hazard. It is constant for
+#' "exponential"; rises or falls steadily for "weibull"; and can rise and then
+#' fall for "lognormal" and "loglogistic".
+#'
+#' @param distribution (Tunable) Character \{"weibull", "exponential", "lognormal", "loglogistic"\}: Distribution of the time to event given the predictors.
+#'
+#' @return AFTHyperparameters object.
+#'
+#' @author EDG
+#' @export
+#' @examples
+#' aft_hyperparams <- setup_AFT(distribution = "lognormal")
+#' aft_hyperparams
+setup_AFT <- function(distribution = "weibull") {
+  apply_setup_defaults(AFTHyperparameters)
+  AFTHyperparameters(distribution = distribution)
+} # /rtemis::setup_AFT
+
+
+# %% XGBoostHyperparameters ----
+#' XGBoostHyperparameters
+#'
+#' @description
+#' Hyperparameters subclass for XGBoost.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+XGBoostHyperparameters <- schema_class(
+  name = "XGBoostHyperparameters",
+  parent = Hyperparameters,
+  properties = list(
+    algorithm = prop_algorithm("XGBoost"),
+    max_nrounds = prop_integer(
+      1000L,
+      min = 1L,
+      description = "Maximum number of boosting rounds when tuning nrounds by early stopping."
+    ),
+    force_nrounds = prop_integer(
+      NULL,
+      min = 1L,
+      nullable = TRUE,
+      description = "Train exactly this many boosting rounds, without early stopping; disables the search for nrounds. Unset selects nrounds during tuning, up to max_nrounds, by early stopping on the validation cases of each tuning fit."
+    ),
+    early_stopping_rounds = prop_integer(
+      10L,
+      min = 1L,
+      description = "Number of rounds without improvement on the validation cases that stops a tuning fit selecting nrounds. A fit with nrounds set trains every round."
+    ),
+    learning_rate = prop_float(
+      0.1,
+      exclusive_min = 0,
+      max = 1,
+      tunable = TRUE,
+      description = "Learning rate."
+    ),
+    max_depth = prop_integer(
+      6L,
+      min = 0L,
+      tunable = TRUE,
+      description = "Maximum tree depth. 0 = no limit."
+    ),
+    max_leaves = prop_integer(
+      0L,
+      min = 0L,
+      tunable = TRUE,
+      description = "Maximum number of leaves in one tree. 0 = no limit."
+    ),
+    min_child_weight = prop_float(
+      1,
+      min = 0,
+      tunable = TRUE,
+      description = "Minimum sum of case weights in a leaf, each case weighted by the second derivative of its loss."
+    ),
+    min_split_loss = prop_float(
+      0,
+      min = 0,
+      tunable = TRUE,
+      description = "Minimum loss reduction a split must produce for the split to be made."
+    ),
+    reg_lambda = prop_float(
+      1,
+      min = 0,
+      tunable = TRUE,
+      description = "L2 regularization of the leaf values."
+    ),
+    reg_alpha = prop_float(
+      0,
+      min = 0,
+      tunable = TRUE,
+      description = "L1 regularization of the leaf values."
+    ),
+    subsample = prop_float(
+      1,
+      exclusive_min = 0,
+      max = 1,
+      tunable = TRUE,
+      description = "Fraction of cases sampled per boosting round."
+    ),
+    colsample_bytree = prop_float(
+      1,
+      exclusive_min = 0,
+      max = 1,
+      tunable = TRUE,
+      description = "Fraction of features sampled per tree."
+    ),
+    colsample_bylevel = prop_float(
+      1,
+      exclusive_min = 0,
+      max = 1,
+      tunable = TRUE,
+      description = "Fraction of the tree's features sampled at each depth."
+    ),
+    colsample_bynode = prop_float(
+      1,
+      exclusive_min = 0,
+      max = 1,
+      tunable = TRUE,
+      description = "Fraction of the depth's features sampled at each split."
+    ),
+    grow_policy = prop_string(
+      "depthwise",
+      enum = c("depthwise", "lossguide"),
+      tunable = TRUE,
+      description = "Order in which nodes are split: 'depthwise' splits the nodes nearest the root first, 'lossguide' the nodes with the highest loss reduction."
+    ),
+    tree_method = prop_string(
+      "hist",
+      enum = c("hist", "approx"),
+      description = "How candidate splits are found: 'hist' bins each feature once, 'approx' bins again at each round."
+    ),
+    max_bin = prop_integer(
+      256L,
+      min = 2L,
+      tunable = TRUE,
+      description = "Maximum number of bins a feature is discretized into."
+    ),
+    monotone_constraints = prop_integer(
+      NULL,
+      min = -1L,
+      max = 1L,
+      nullable = TRUE,
+      vector = TRUE,
+      data_bound = "n_features",
+      description = "Per-feature monotonicity: 1 increasing, -1 decreasing, 0 unconstrained. Unset constrains no feature."
+    ),
+    ifw = prop_boolean(
+      FALSE,
+      tunable = TRUE,
+      description = "Inverse Frequency Weighting in classification."
+    ),
+    objective = prop_string(
+      NULL,
+      enum = c(
+        "reg:squarederror",
+        "reg:absoluteerror",
+        "reg:pseudohubererror",
+        "reg:gamma",
+        "reg:tweedie",
+        "count:poisson",
+        "binary:logistic",
+        "multi:softprob",
+        "survival:aft"
+      ),
+      nullable = TRUE,
+      default_on_null = TRUE,
+      description = "XGBoost objective. Unset sets it from the outcome type."
+    ),
+    aft_loss_distribution = prop_string(
+      "normal",
+      enum = c("normal", "logistic", "extreme"),
+      tunable = TRUE,
+      description = "Distribution of the error of the logarithm of time, for a survival outcome: 'normal' makes time log-normal, 'logistic' log-logistic, and 'extreme' Weibull."
+    ),
+    aft_loss_distribution_scale = prop_float(
+      1,
+      exclusive_min = 0,
+      tunable = TRUE,
+      description = "Scale of the error of the logarithm of time, for a survival outcome. It sets how widely the times of cases with the same predictors are spread, and is not estimated by the fit."
+    ),
+    # Derived: force_nrounds if set, otherwise determined by early stopping
+    # during tuning.
+    nrounds = prop_state(prop_integer(
+      NULL,
+      min = 1L,
+      nullable = TRUE,
+      tune_on_null = TRUE,
+      description = "Resolved number of boosting rounds. Unset lets early stopping determine it during tuning."
+    )),
+    # Run state: best iteration, written by the Tuner.
+    best_iter = prop_state(prop_float(
+      NULL,
+      min = 0,
+      nullable = TRUE,
+      description = "Best iteration found by early stopping."
+    ))
+  ),
+  reporting = list(
+    primary = c(
+      "learning_rate",
+      "max_depth",
+      "min_child_weight",
+      "subsample",
+      "colsample_bytree",
+      "reg_lambda",
+      "reg_alpha"
+    )
+  ),
+  publication = SchemaPublication(
+    role = "leaf",
+    description = "XGBoost gradient boosting.",
+    order = 29L
+  )
+) # /rtemis::XGBoostHyperparameters
+
+method(update, XGBoostHyperparameters) <- function(
+  object,
+  hyperparameters,
+  tuned = NULL,
+  ...
+) {
+  object <- .update_hyperparameters(object, hyperparameters, tuned)
+  if (is.null(object@nrounds) && !is.null(object@force_nrounds)) {
+    object@nrounds <- object@force_nrounds
+  }
+  object
+} # /update.XGBoostHyperparameters
+
+
+# %% setup_XGBoost ----
+#' Setup XGBoost Hyperparameters
+#'
+#' Setup hyperparameters for gradient boosting of trees with
+#' [xgboost::xgb.train].
+#'
+#' @details
+#' XGBoost fits classification, regression, and survival outcomes. `nrounds` is
+#' selected by early stopping during tuning, up to `max_nrounds`, unless
+#' `force_nrounds` is set.
+#'
+#' For a survival outcome (see [set_survival_outcome]), the model is an
+#' accelerated failure time model: the trees predict the logarithm of time, and
+#' a case's survival curve is the distribution `aft_loss_distribution` around
+#' that prediction. It therefore predicts the time to event itself, in the unit
+#' of the outcome. `aft_loss_distribution_scale` sets the width of the
+#' distribution. XGBoost does not estimate it, so survival probabilities depend
+#' on the value given; tune it, as in the example.
+#'
+#' Factor predictors are split as categories, and missing values are allowed. A
+#' level absent from the training set is predicted as a further category, which
+#' no split was fitted on.
+#'
+#' @param max_nrounds Integer [1, Inf): Maximum number of boosting rounds.
+#' @param force_nrounds Optional Integer [1, Inf): Train exactly this many boosting rounds, without early stopping, also when `dat_validation` is passed to [train()]. NULL selects `nrounds` during tuning, up to `max_nrounds`, by early stopping on the validation cases of each tuning fit.
+#' @param early_stopping_rounds Integer [1, Inf): Number of rounds without improvement on the validation cases that stops a tuning fit selecting `nrounds`. A fit with `nrounds` set, from `force_nrounds` or from tuning, trains every round.
+#' @param learning_rate (Tunable) Numeric (0, 1]: Learning rate.
+#' @param max_depth (Tunable) Integer [0, Inf): Maximum tree depth. 0 = no limit.
+#' @param max_leaves (Tunable) Integer [0, Inf): Maximum number of leaves in one tree. 0 = no limit.
+#' @param min_child_weight (Tunable) Numeric [0, Inf): Minimum sum of case weights in a leaf, each case weighted by the second derivative of its loss.
+#' @param min_split_loss (Tunable) Numeric [0, Inf): Minimum loss reduction a split must produce for the split to be made.
+#' @param reg_lambda (Tunable) Numeric [0, Inf): L2 regularization of the leaf values.
+#' @param reg_alpha (Tunable) Numeric [0, Inf): L1 regularization of the leaf values.
+#' @param subsample (Tunable) Numeric (0, 1]: Fraction of cases sampled per boosting round.
+#' @param colsample_bytree (Tunable) Numeric (0, 1]: Fraction of features sampled per tree.
+#' @param colsample_bylevel (Tunable) Numeric (0, 1]: Fraction of the tree's features sampled at each depth.
+#' @param colsample_bynode (Tunable) Numeric (0, 1]: Fraction of the depth's features sampled at each split.
+#' @param grow_policy (Tunable) Character \{"depthwise", "lossguide"\}: Order in which nodes are split: the nodes nearest the root first, or the nodes with the highest loss reduction.
+#' @param tree_method Character \{"hist", "approx"\}: How candidate splits are found: "hist" bins each feature once, "approx" bins again at each round.
+#' @param max_bin (Tunable) Integer [2, Inf): Maximum number of bins a feature is discretized into.
+#' @param monotone_constraints Optional Integer \[-1, 1\] vector: Per-feature monotonicity: 1 increasing, -1 decreasing, 0 unconstrained. One value per feature. NULL constrains no feature.
+#' @param ifw (Tunable) Logical: If TRUE, use Inverse Frequency Weighting in classification.
+#' @param objective Optional Character \{"reg:squarederror", "reg:absoluteerror", "reg:pseudohubererror", "reg:gamma", "reg:tweedie", "count:poisson", "binary:logistic", "multi:softprob", "survival:aft"\}: XGBoost objective. NULL sets it from the outcome type.
+#' @param aft_loss_distribution (Tunable) Character \{"normal", "logistic", "extreme"\}: Distribution of the error of the logarithm of time, for a survival outcome. "normal" makes time log-normal, "logistic" log-logistic, and "extreme" Weibull.
+#' @param aft_loss_distribution_scale (Tunable) Numeric (0, Inf): Scale of the error of the logarithm of time, for a survival outcome.
+#'
+#' @return XGBoostHyperparameters object.
+#'
+#' @author EDG
+#' @export
+#' @examples
+#' xgboost_hyperparams <- setup_XGBoost(
+#'   learning_rate = tune_over(0.05, 0.1),
+#'   max_depth = 4L
+#' )
+#' xgboost_hyperparams
+#' # Survival: tune the scale of the time distribution.
+#' setup_XGBoost(
+#'   aft_loss_distribution_scale = tune_over(0.5, 1, 1.5)
+#' )
+setup_XGBoost <- function(
+  max_nrounds = 1000L,
+  force_nrounds = NULL,
+  early_stopping_rounds = 10L,
+  learning_rate = 0.1,
+  max_depth = 6L,
+  max_leaves = 0L,
+  min_child_weight = 1,
+  min_split_loss = 0,
+  reg_lambda = 1,
+  reg_alpha = 0,
+  subsample = 1,
+  colsample_bytree = 1,
+  colsample_bylevel = 1,
+  colsample_bynode = 1,
+  grow_policy = "depthwise",
+  tree_method = "hist",
+  max_bin = 256L,
+  monotone_constraints = NULL,
+  ifw = FALSE,
+  objective = NULL,
+  aft_loss_distribution = "normal",
+  aft_loss_distribution_scale = 1
+) {
+  apply_setup_defaults(XGBoostHyperparameters)
+  force_nrounds <- clean_posint(force_nrounds)
+  XGBoostHyperparameters(
+    max_nrounds = clean_posint(max_nrounds),
+    force_nrounds = force_nrounds,
+    early_stopping_rounds = clean_posint(early_stopping_rounds),
+    learning_rate = learning_rate,
+    max_depth = clean_int(max_depth),
+    max_leaves = clean_int(max_leaves),
+    min_child_weight = min_child_weight,
+    min_split_loss = min_split_loss,
+    reg_lambda = reg_lambda,
+    reg_alpha = reg_alpha,
+    subsample = subsample,
+    colsample_bytree = colsample_bytree,
+    colsample_bylevel = colsample_bylevel,
+    colsample_bynode = colsample_bynode,
+    grow_policy = grow_policy,
+    tree_method = tree_method,
+    max_bin = clean_posint(max_bin),
+    monotone_constraints = monotone_constraints,
+    ifw = ifw,
+    objective = objective,
+    aft_loss_distribution = aft_loss_distribution,
+    aft_loss_distribution_scale = aft_loss_distribution_scale,
+    nrounds = force_nrounds
+  )
+} # /rtemis::setup_XGBoost
 
 
 # %% .list_to_Hyperparameters ----

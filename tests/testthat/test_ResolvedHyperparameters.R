@@ -650,3 +650,21 @@ test_that("the conditional SuperLearner records its oracle loss", {
   )
   expect_identical(.hp(model, "loss"), "squared_error")
 })
+
+
+test_that("a GLMNET model holds its arguments by name, not the training data", {
+  skip_if_not_installed("glmnet")
+  x <- as.data.frame(matrix(stats::rnorm(20000L), nrow = 1000L))
+  for (hyperparameters in list(setup_GLMNET(), setup_GLMNET(lambda = 0.1))) {
+    model <- train(
+      x,
+      hyperparameters = hyperparameters,
+      execution_config = setup_SerialExecution(),
+      verbosity = 0L
+    )
+    fitted <- model@model
+    for (object in list(fitted, fitted[["glmnet.fit"]])) {
+      expect_lt(length(serialize(object[["call"]], NULL)), 2000L)
+    }
+  }
+})

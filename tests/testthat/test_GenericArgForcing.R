@@ -130,6 +130,6 @@ test_that("a failing argument reports its own error, not a promise error", {
   mod <- train(x = x, hyperparameters = setup_GLM(), verbosity = 0L)
   expect_error(
     predict(mod, x),
-    "Predictor names and order in newdata must exactly match"
+    "Predictor names and order in `newdata` must exactly match"
   )
 })

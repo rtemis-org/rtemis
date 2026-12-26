@@ -55,6 +55,12 @@ test_that("result rules reject incompatible declarations and retain published me
       probabilities = "x",
       outcome = "y",
       message = "Match columns."
+    ),
+    ColumnCountMatches(
+      id = "test.widths",
+      matrix = "x",
+      values = "y",
+      message = "Match widths."
     )
   )) {
     expect_error(
@@ -140,4 +146,71 @@ test_that("artifact-reconstructed result relations enforce the same boundaries",
     )
   }
   expect_identical(schema_rules(Restored), schema_rules(Original))
+})
+
+
+test_that("survival relations count the rows of a named property", {
+  outcome <- SurvivalOutcome(time = c(1, 2, 3), event = c(1L, 0L, 1L))
+  prediction <- function(n, times = c(1, 2)) {
+    SurvivalPrediction(
+      algorithm = "CART",
+      risk_score = seq_len(n) / 1,
+      median_time = rep(NA_real_, n),
+      survival = matrix(0.5, n, 2L),
+      times = times
+    )
+  }
+  model <- function(predicted) {
+    Survival(
+      algorithm = "CART",
+      execution_config = setup_SerialExecution(),
+      hyperparameters = setup_CART(),
+      y_training = outcome,
+      predicted_training = predicted,
+      xnames = "x"
+    )
+  }
+  fitted <- model(prediction(3L))
+  expect_error(
+    props(fitted) <- list(predicted_training = prediction(2L)),
+    "supervised.rows.y_training.predicted_training",
+    fixed = TRUE
+  )
+  expect_error(
+    prediction(3L, times = c(1, 2, 3)),
+    "survivalprediction.columns.survival.times",
+    fixed = TRUE
+  )
+  expect_error(
+    SurvivalOutcome(time = c(1, 2), event = 1L),
+    "survivaloutcome.rows.time.event",
+    fixed = TRUE
+  )
+
+  # The published document alone rebuilds the same relations.
+  artifact <- jsonlite::fromJSON(
+    jsonlite::toJSON(
+      S7_to_JSONSchema(
+        SurvivalPrediction,
+        id = "https://example.test/survivalprediction"
+      ),
+      auto_unbox = TRUE,
+      null = "null"
+    ),
+    simplifyVector = FALSE
+  )
+  Restored <- JSONSchema_to_S7(artifact, name = "RestoredSurvivalPrediction")
+  expect_identical(schema_rules(Restored), schema_rules(SurvivalPrediction))
+  expect_error(
+    Restored(
+      algorithm = "CART",
+      n_models = 1L,
+      risk_score = c(1, 2),
+      median_time = c(1, 2),
+      survival = matrix(0.5, 2L, 2L),
+      times = 1
+    ),
+    "survivalprediction.columns.survival.times",
+    fixed = TRUE
+  )
 })

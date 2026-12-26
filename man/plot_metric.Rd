@@ -17,11 +17,10 @@ stored metric name), followed by additional arguments to \code{\link[rtemis.draw
 htmlwidget: Metric distributions with all observations by default.
 }
 \description{
-S7 generic for \code{SupervisedRes} results, including
-regression and classification. Uses recorded per-resample metrics in
+S7 generic for \code{SupervisedRes} results. Uses recorded per-resample metrics in
 \code{resample_ids} order; list names do not change that producer contract.
-The default metric is \code{balanced_accuracy} for classification and \code{rsq} for
-regression. Classification selects overall metrics, not per-class scores.
+The default metric is \code{balanced_accuracy} for classification, \code{rsq} for
+regression, and \code{concordance} for survival. Classification selects overall metrics, not per-class scores.
 }
 \details{
 All available training and test reports are selected by default. An

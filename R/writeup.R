@@ -53,6 +53,7 @@ writeup_supervised <- function(
   confidence_level,
   include_hyperparameters = NULL
 ) {
+  check_task_supported(x@type, "writeup")
   rv <- review(x, confidence_level = confidence_level)
   ctx <- writeup_context(x, rv)
   check_include_hyperparameters(include_hyperparameters, ctx)
@@ -817,7 +818,8 @@ method(writeup_selection, GLMNETHyperparameters) <- function(
   )
 } # /rtemis::writeup_selection.GLMNETHyperparameters
 
-method(writeup_selection, LightGBMHyperparameters) <- function(
+# %% writeup_boosting_selection ----
+writeup_boosting_selection <- function(
   hyperparameters,
   ctx,
   w
@@ -868,7 +870,10 @@ method(writeup_selection, LightGBMHyperparameters) <- function(
     )
   }
   list(tuning = text, collected = "nrounds")
-} # /rtemis::writeup_selection.LightGBMHyperparameters
+} # /rtemis::writeup_boosting_selection
+
+method(writeup_selection, LightGBMHyperparameters) <- writeup_boosting_selection
+method(writeup_selection, XGBoostHyperparameters) <- writeup_boosting_selection
 
 # %% writeup_hal_selection ----
 writeup_hal_selection <- function(hyperparameters, nfolds) {

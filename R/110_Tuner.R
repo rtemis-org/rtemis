@@ -203,12 +203,13 @@ GridSearchConfig <- schema_class(
 #' `NULL` when it is `"exhaustive"`.
 #' @param metrics_aggregate_fn Character: Name of function to use to aggregate error metrics.
 #' @param metric Optional Character: Metric to minimize or maximize. NULL sets
-#' it from the outcome type.
+#' it from the outcome type: `balanced_accuracy` for classification, `mse` for
+#' regression, and `integrated_brier_score` for survival.
 #' @param maximize Optional Logical: If TRUE, maximize `metric`, otherwise
 #' minimize it. NULL maximizes `accuracy`, `balanced_accuracy`, `sensitivity`,
-#' `specificity`, `ppv`, `npv`, `f1`, `auc`, `rsq` and `Concordance`, and
-#' minimizes every other metric, including `mae`, `mse`, `rmse` and
-#' `brier_score`.
+#' `specificity`, `ppv`, `npv`, `f1`, `auc`, `rsq`, and `concordance`, and
+#' minimizes every other metric, including `mae`, `mse`, `rmse`,
+#' `brier_score`, and `integrated_brier_score`.
 #'
 #' @return A `GridSearchConfig` object.
 #'

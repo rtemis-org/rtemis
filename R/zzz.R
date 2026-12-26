@@ -18,7 +18,8 @@ live[["parallelized_learners"]] <- c(
   "LINADForest",
   "MLP",
   "Ranger",
-  "TabNet"
+  "TabNet",
+  "XGBoost"
 )
 
 # vars
@@ -27,6 +28,10 @@ rtemis_version <- utils::packageVersion("rtemis")
 # `self` is injected by `torch::nn_module()` into the `initialize` and `forward`
 # it builds a module from, so static analysis sees it as a free variable.
 utils::globalVariables("self")
+
+# `.Generic` is defined by S3 dispatch in the frame of a group method, such as
+# `Ops.survival_outcome()`, so static analysis sees it as a free variable.
+utils::globalVariables(".Generic")
 
 # References
 # Unicode emojis: https://www.unicode.org/emoji/charts/full-emoji-list.html

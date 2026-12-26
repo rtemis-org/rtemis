@@ -31,6 +31,9 @@ test_that("Every stepwise algorithm reports its curve in one shape", {
   if (requireNamespace("lightgbm", quietly = TRUE)) {
     configurations[["LightGBM"]] <- setup_LightGBM()
   }
+  if (requireNamespace("xgboost", quietly = TRUE)) {
+    configurations[["XGBoost"]] <- setup_XGBoost()
+  }
   for (label in names(configurations)) {
     curve <- get_learning_curve(fit(configurations[[label]]))
     expect_s3_class(curve, "data.frame", exact = FALSE)

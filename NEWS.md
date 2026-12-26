@@ -19,6 +19,24 @@
 - LightGBM prints the backend's warnings at `verbosity` 2 and above, as LightRF and LightCART do.
 - Tuning LightGBM with `boosting = "dart"` selects `nrounds` from the validation metric of each tuning fit without a backend warning.
 - `train()` names each predictor that is neither numeric nor a factor, with its class and the conversion to apply.
+- `train()` supports right-censored survival outcomes. `set_survival_outcome()` combines a time and an event column into the outcome, and `survival_outcome()` builds that column; `survival_time()` and `survival_event()` read its two parts.
+- `predict()` on a survival model returns a `SurvivalPrediction` with a risk score, a median time to event, and survival probabilities at `times`; printing it states how the algorithm obtained each part.
+- GLMNET, CART, and Ranger train survival models. `setup_AFT()` adds accelerated failure time models through 'survival', which predict the time to event directly.
+- `setup_XGBoost()` adds XGBoost for classification, regression, and survival, the last as an accelerated failure time model.
+- `survival_metrics()` returns the concordance and the integrated Brier score of a survival prediction.
+- The `outcome` of `setup_SuperConfig()` and `setup_SuperConfigLive()` takes the output of `setup_SurvivalOutcome()`, which names the time and event columns.
+- A config is refused when `weights` names the outcome column, when `features` or `weights` names a column of a survival outcome, or when `positive_class` is set for one.
+- `predict()` refuses a predictor whose type (numeric or factor) differs from the training data, for every algorithm: text for a numeric column or for a factor is an error that names the column.
+- `train()` refuses a `dat_validation` or `dat_test` whose predictors differ from the training data in name, order, or type.
+- GLMNET reads a factor in new data by its labels, whatever the order of its levels, refuses a label absent from training, and returns `NA` for a case with a missing predictor in a regression or classification.
+- An algorithm that takes no missing values in training refuses a `dat_validation` or `dat_test` with missing predictors.
+- `predict()` refuses missing predictors for an algorithm that takes none in training. GAM, GLM, GLMNET, and GLMTree return `NA` for the case in a regression or classification.
+- `conformal()`, `explain()`, and `bias_variance()` refuse cases with missing predictors for every algorithm that takes none in training.
+- `conformal()` refuses a calibration case without an outcome or a prediction.
+- `train()` refuses a constant numeric predictor for MLP and TabNet, which standardize it, and names the column.
+- `train()` refuses a predictor of class `integer64`, which backends read as other numbers.
+- 'survival' is imported.
+- The record of a run trained from a config states the `outcome`, `features`, and `weights` columns the config names.
 
 # rtemis 1.4.4
 

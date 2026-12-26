@@ -66,28 +66,29 @@ resolve_weights_column <- function(datasets, column) {
 } # /rtemis::resolve_weights_column
 
 
-# %% restore_weights_column ----
-#' Put a config's weights column name back on a fitted model's input config
+# %% config_column_roles ----
+#' Names a config gives to the columns of its data
 #'
-#' A config dispatch resolves the named column to a vector before recursing, and
-#' the recursive call records what it was given -- a vector, which no config can
-#' express, so it records nothing. This restores the name, so the model's input
-#' config states the column the user named.
+#' A config dispatch arranges the data by these names before it calls `train()`
+#' on the data, whose arguments hold the arranged data and a vector of weights.
+#' The names travel beside them, so that the run's input config and its record
+#' state what was predicted from what.
 #'
-#' @param model `Supervised` or `SupervisedRes` object.
-#' @param column Character or NULL: Name of the weights column.
+#' @param x `SuperConfig` object.
 #'
-#' @return `model`.
+#' @return List of class `config_column_roles` with elements `outcome`,
+#'   `features`, and `weights`. `train()` accepts the argument in this class
+#'   alone.
 #'
 #' @author EDG
 #' @keywords internal
 #' @noRd
-restore_weights_column <- function(model, column) {
-  if (!is.null(column) && !is.null(model@config)) {
-    model@config@weights <- column
-  }
-  model
-} # /rtemis::restore_weights_column
+config_column_roles <- function(x) {
+  structure(
+    list(outcome = x@outcome, features = x@features, weights = x@weights),
+    class = "config_column_roles"
+  )
+} # /rtemis::config_column_roles
 
 
 # %% train ----
@@ -97,9 +98,12 @@ restore_weights_column <- function(model, column) {
 #' Preprocess, tune, train, and test supervised learning models using nested resampling in a single
 #' call.
 #'
-#' @param x Tabular data, i.e. data.frame, data.table, or tbl_df (tibble): Training set data.
-#' @param dat_validation Tabular data: Validation set data.
-#' @param dat_test Tabular data: Test set data.
+#' @param x Tabular data, i.e. data.frame, data.table, or tbl_df (tibble): Training set data, with
+#' the outcome in the last column. A numeric outcome trains a regression model, a factor a
+#' classification model, and a [survival_outcome] a survival model.
+#' @param dat_validation Tabular data: Validation set data, with the predictors of the training
+#' data in name, order, and type (numeric or factor).
+#' @param dat_test Tabular data: Test set data, with the same requirement.
 #' @param weights Optional vector of case weights.
 #' @param preprocessor_config Optional SupervisedPreprocessorConfig object: Setup using [setup_SupervisedPreprocessor].
 #' @param decomposition_config Optional DecompositionConfig object: Setup using a decomposition
@@ -154,8 +158,8 @@ restore_weights_column <- function(model, column) {
 #' the learned parameters are stored in the returned Supervised or SupervisedRes object, and the
 #' preprocessing is applied on validation and test data.
 #'
-#' For missing values, prefer an algorithm that accepts them, such as LightGBM, LightRF, Ranger
-#' or CART. For an algorithm that requires complete data, impute with
+#' For missing values, prefer an algorithm that accepts them, such as LightGBM, LightRF, XGBoost, Ranger,
+#' or CART; a Ranger survival forest requires complete data. For an algorithm that requires complete data, impute with
 #' `setup_SupervisedPreprocessor(impute = TRUE)`, which uses mean and mode imputation by
 #' default. missRanger imputation is fitted on every training set, including every tuning
 #' resample, and multiplies the memory and computation of a run; see the Imputation section of
@@ -165,6 +169,27 @@ restore_weights_column <- function(model, column) {
 #'
 #' For binary classification, the outcome should be a factor where *the 2nd level
 #' corresponds to the positive class*.
+#'
+#' **Survival**
+#'
+#' For a right-censored time to an event, combine the time and event columns into one outcome with
+#' [set_survival_outcome]. GLMNET, CART, Ranger, AFT, and XGBoost support survival.
+#'
+#' The predictions are a `SurvivalPrediction` object. It holds a risk score, higher for an earlier
+#' expected event; the median time to event; and the probability of being event-free at each of a
+#' set of times. Printing it states how the algorithm obtained each part:
+#'
+#' - GLMNET and CART estimate a relative hazard. The survival probabilities and the median time
+#'   follow from it and a baseline hazard estimated from the training set.
+#' - Ranger estimates the survival curve, and the median time follows from it.
+#' - AFT and XGBoost model the time to event itself, in the unit of the outcome, with a stated
+#'   distribution.
+#'
+#' For GLMNET, CART, and Ranger, a median time is `NA` where the survival curve does not reach 0.5
+#' within the follow-up of the training set.
+#'
+#' `predict(mod, newdata, times = )` returns survival probabilities at chosen times. Tuning
+#' minimizes the integrated Brier score by default; see [survival_metrics] for the metrics.
 #'
 #' **Resampling**
 #'
@@ -212,6 +237,7 @@ restore_weights_column <- function(model, column) {
 #' exactly.
 #'
 #' @return Object of class `Regression(Supervised)`, `RegressionRes(SupervisedRes)`,
+#' `Survival(Supervised)`, `SurvivalRes(SupervisedRes)`,
 #' `Classification(Supervised)`, or `ClassificationRes(SupervisedRes)`.
 #'
 #' @author EDG
@@ -279,14 +305,15 @@ train <- function(
       question = x@question,
       outdir = x@outdir,
       preflight = preflight,
-      verbosity = x@verbosity
+      verbosity = x@verbosity,
+      column_roles = config_column_roles(x)
     )
     # `positive_class` is handled via `...` (not a formal arg) and aborts if
     # passed as NULL, so include it only when set.
     if (!is.null(x@positive_class)) {
       train_args[["positive_class"]] <- x@positive_class
     }
-    return(restore_weights_column(do.call(train, train_args), x@weights))
+    return(do.call(train, train_args))
   } # / train.SuperConfigTabular
 
   # SuperConfigPaths dispatch ----
@@ -356,14 +383,15 @@ train <- function(
       question = x@question,
       outdir = x@outdir,
       preflight = preflight,
-      verbosity = x@verbosity
+      verbosity = x@verbosity,
+      column_roles = config_column_roles(x)
     )
     # `positive_class` is handled via `...` (not a formal arg) and aborts if
     # passed as NULL, so include it only when set.
     if (!is.null(x@positive_class)) {
       train_args[["positive_class"]] <- x@positive_class
     }
-    return(restore_weights_column(do.call(train, train_args), x@weights))
+    return(do.call(train, train_args))
   } # / train.SuperConfigPaths
 
   # Checks ----
@@ -374,6 +402,12 @@ train <- function(
   if (!is.null(positive_class)) {
     x <- set_positive_class(x, positive_class)
     extra_args[["positive_class"]] <- NULL
+  }
+  # Column names of a config dispatch, which also passes them through `...`.
+  column_roles <- NULL
+  if (inherits(extra_args[["column_roles"]], "config_column_roles")) {
+    column_roles <- extra_args[["column_roles"]]
+    extra_args[["column_roles"]] <- NULL
   }
   if (length(extra_args) > 0L) {
     rtemis.core::abort(
@@ -418,11 +452,13 @@ train <- function(
   # `dat_training_path` stays unset for an in-memory run -- data identity is the
   # provenance block's `DataFingerprint`, not a path.
   input_config <- setup_SuperConfig(
-    # `SuperConfigPaths` is a portable recipe over a data *path*, so it names a
-    # weights column; `weights` here is the vector itself, which such a
-    # document cannot hold. The field is therefore left unset, and a weighted
-    # run is identifiable from its `DataFingerprint`.
-    weights = NULL,
+    # Column names, known where a config named them. `weights` here is the
+    # vector itself, which a config cannot hold: a run on data passed directly
+    # leaves the names unset, and a weighted one is identifiable from its
+    # `DataFingerprint`.
+    outcome = column_roles[["outcome"]],
+    features = column_roles[["features"]],
+    weights = column_roles[["weights"]],
     # `positive_class` only relevels the outcome, so the input block records
     # it: two runs differing only in which class is positive have metrics that
     # are not comparable.
@@ -462,8 +498,25 @@ train <- function(
     allow_missing = TRUE,
     verbosity = verbosity
   )
+  # Of the data as supplied: `predict()` compares new data with them before it
+  # applies the stored preprocessing.
+  training_types <- predictor_types(features(x))
   type <- supervised_type(x)
   ncols <- ncol(x)
+  check_algorithm_task(hyperparameters@algorithm, type)
+  # Preprocessing can complete the sets, so they are checked again as the
+  # algorithm receives them.
+  if (is.null(preprocessor_config) && is.null(decomposition_config)) {
+    check_complete_sets(
+      dat_validation,
+      dat_test,
+      hyperparameters@algorithm,
+      type
+    )
+  }
+  if (type == "Survival") {
+    check_survival_resampling(outer_resampling_config, tuner_config)
+  }
 
   # Set default tuner_config if tuning is needed but none specified
   if (needs_tuning(hyperparameters) && is.null(tuner_config)) {
@@ -594,6 +647,10 @@ train <- function(
   # Data ----
   if (type == "Classification") {
     classes <- levels(outcome(x))
+  } else if (type == "Survival") {
+    # After the fingerprint, which identifies the data as supplied.
+    x <- with_survival_grid(x)
+    survival_times <- outcome_survival_grid(outcome(x))
   }
 
   ## Validate hyperparameters against data ----
@@ -1094,6 +1151,10 @@ train <- function(
       NULL
     }
 
+    # A metric of an incomplete case is missing or rests on the other cases, so
+    # an algorithm that takes no missing predictor scores complete sets alone.
+    check_complete_sets(dat_validation, dat_test, algorithm, type)
+
     # Re-check now that hyperparameters are resolved and the feature count
     # reflects preprocessing and decomposition.
     validate_hyperparameters(hyperparameters, x)
@@ -1145,12 +1206,25 @@ train <- function(
       execution_config,
       hyperparameters@n_workers
     )
-    predicted_training <- predict_super(
-      model = model,
-      newdata = x_features,
-      type = type,
-      execution_config = fit_execution
-    )
+    predict_sample <- function(newdata) {
+      if (type == "Survival") {
+        predict_survival(
+          model = model,
+          newdata = newdata,
+          times = survival_times,
+          time_unit = survival_time_unit(x[[ncols]]),
+          execution_config = fit_execution
+        )
+      } else {
+        predict_super(
+          model = model,
+          newdata = newdata,
+          type = type,
+          execution_config = fit_execution
+        )
+      }
+    }
+    predicted_training <- predict_sample(x_features)
 
     if (type == "Classification") {
       # `predict_super()` returns probabilities for a classification model;
@@ -1174,12 +1248,7 @@ train <- function(
         )
       }
 
-      predicted_validation <- predict_super(
-        model = model,
-        newdata = dat_validation_features,
-        type = type,
-        execution_config = fit_execution
-      )
+      predicted_validation <- predict_sample(dat_validation_features)
 
       if (type == "Classification") {
         predicted_prob_validation <- prob_matrix(predicted_validation, classes)
@@ -1200,12 +1269,7 @@ train <- function(
         )
       }
 
-      predicted_test <- predict_super(
-        model = model,
-        newdata = dat_test_features,
-        type = type,
-        execution_config = fit_execution
-      )
+      predicted_test <- predict_sample(dat_test_features)
 
       if (type == "Classification") {
         predicted_prob_test <- prob_matrix(predicted_test, classes)
@@ -1256,6 +1320,7 @@ train <- function(
       question = question,
       data_fingerprint = training_fingerprint
     )
+    mod@predictor_types <- training_types
     node_exit(metrics_node, status = "completed")
   } else {
     # === Outer Aggregation path === ----
@@ -1361,6 +1426,83 @@ train <- function(
   }
   mod
 } # /rtemis::train
+
+
+# %% check_algorithm_task ----
+#' Check that an algorithm fits the kind of outcome it is given
+#'
+#' @param algorithm Character: Algorithm name.
+#' @param type Character: One of `SUPERVISED_TYPES`.
+#'
+#' @return NULL, invisibly.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+check_algorithm_task <- function(algorithm, type) {
+  traits <- .supervised_algorithms()
+  supported <- traits[["name"]][traits[[tolower(type)]]]
+  if (algorithm %in% supported) {
+    return(invisible(NULL))
+  }
+  outcomes <- c(
+    Regression = "numeric",
+    Classification = "a factor",
+    Survival = "a survival outcome"
+  )
+  performed <- unlist(traits[
+    traits[["name"]] == algorithm,
+    tolower(SUPERVISED_TYPES)
+  ])
+  rtemis.core::abort(
+    "The outcome of ",
+    algorithm,
+    " must be ",
+    paste(outcomes[performed], collapse = " or "),
+    ", not ",
+    outcomes[[type]],
+    ".\nAlgorithms that support ",
+    tolower(type),
+    ": ",
+    paste(supported, collapse = ", "),
+    ".",
+    if (!performed[["regression"]] && !performed[["classification"]]) {
+      "\nMake a survival outcome with `set_survival_outcome()`."
+    },
+    class = c("rtemis_unsupported_error", "rtemis_input_error")
+  )
+} # /rtemis::check_algorithm_task
+
+
+# %% check_survival_resampling ----
+#' Check that a survival run's resamplers leave enough cases in each test set
+#'
+#' @param outer_resampling_config,tuner_config Optional configs of the run.
+#'
+#' @return NULL, invisibly.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+check_survival_resampling <- function(outer_resampling_config, tuner_config) {
+  # A test set of one case has no pair to rank, and its Brier score rests on
+  # one censoring weight.
+  resamplers <- list(
+    outer_resampling_config,
+    if (!is.null(tuner_config)) tuner_config[["resampler_config"]]
+  )
+  for (config in resamplers) {
+    if (!is.null(config) && config@type == "LOOCV") {
+      rtemis.core::abort(
+        "The resampler of a survival model must have more than one case in ",
+        "each test set, not leave-one-out.\n",
+        "Use `setup_KFold()`, `setup_StratSub()`, or `setup_Bootstrap()`.",
+        class = c("rtemis_unsupported_error", "rtemis_input_error")
+      )
+    }
+  }
+  invisible(NULL)
+} # /rtemis::check_survival_resampling
 
 
 # %% make_outer_fold_runner ----

@@ -30,8 +30,9 @@ setup_SuperConfigLive(
 
 \item{dat_test}{data.frame, data.table, or \code{NULL}.}
 
-\item{outcome}{Optional Character: Name of the outcome column; \code{NULL}
-for rtemis's convention, the last column.}
+\item{outcome}{Optional Character or \code{SurvivalOutcomeConfig}: Name of the
+outcome column, or for a survival outcome the output of
+\link{setup_SurvivalOutcome}; \code{NULL} for rtemis's convention, the last column.}
 
 \item{features}{Optional Character vector: Names of the predictor
 columns; \code{NULL} for every column except the outcome.}

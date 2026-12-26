@@ -16,7 +16,7 @@ MAXIMIZED_METRICS <- c(
   "f1",
   "auc",
   "rsq",
-  "Concordance"
+  "concordance"
 )
 
 
@@ -29,7 +29,7 @@ MAXIMIZED_METRICS <- c(
 #' `weights` are case weights, resampled with the rows of `x`. `ifw` is a
 #' hyperparameter and reaches the learner through `hyperparameters`.
 #' Values a backend determines internally are collected per algorithm, such as
-#' `lambda` for `GLMNET`, `nrounds` for `LightGBM`, and the leaf count for
+#' `lambda` for `GLMNET`, `nrounds` for `LightGBM` and `XGBoost`, and the leaf count for
 #' `LINAD`.
 #'
 #' @param x tabular data: Training set.
@@ -210,7 +210,7 @@ tune_GridSearch <- function(
     } else if (type == "Regression") {
       metric <- "mse"
     } else {
-      metric <- "Concordance"
+      metric <- "integrated_brier_score"
     }
     tuner_config@config[["metric"]] <- metric
   }
@@ -338,8 +338,8 @@ tune_GridSearch <- function(
     )
   } # /GLMNET
 
-  ## LightGBM ----
-  if (algorithm == "LightGBM") {
+  ## LightGBM, XGBoost ----
+  if (algorithm %in% c("LightGBM", "XGBoost")) {
     param_grid <- collect_pending_values(
       param_grid,
       "nrounds",
@@ -348,48 +348,7 @@ tune_GridSearch <- function(
       aggregate_fn = aggregate_fn,
       verbosity = verbosity
     )
-  } # /LightGBM
-
-  ## GBM, H2OGBM ----
-  # if (algorithm %in% c("H2OGBM", "GBM", "GBM3")) {
-  #   est.n.trees.all <- data.frame(n.trees = plyr::laply(
-  #     grid_run,
-  #     function(x) x$est.n.trees
-  #   ))
-  #   est.n.trees.all$param_combo_id <- rep(seq_len(n_param_combinations), each = n_resamples)
-  #   est.n.trees.by.param_combo_id <- aggregate(
-  #     n.trees ~ param_combo_id, est.n.trees.all,
-  #     metrics_aggregate_fn
-  #   )
-  #   tune_results <- cbind(
-  #     n.trees = round(est.n.trees.by.param_combo_id$n.trees),
-  #     tune_results
-  #   )
-  #   n_params <- n_params + 1
-  # } # /GBM, H2OGBM
-
-  ## XGBoost ----
-  # if (algorithm == "XGBoost") {
-  #   if (verbosity > 1L) {
-  #     msg(highlight("Extracting best N of iterations from XGBoost models..."))
-  #   }
-  #   est.nrounds.all <- data.frame(nrounds = plyr::laply(
-  #     grid_run,
-  #     \(m) m$best_iteration
-  #   ))
-  #   est.nrounds.all$param_combo_id <- rep(seq_len(n_param_combinations),
-  #     each = n_resamples
-  #   )
-  #   est.nrounds.by.param_combo_id <- aggregate(
-  #     nrounds ~ param_combo_id, est.nrounds.all,
-  #     metrics_aggregate_fn
-  #   )
-  #   tune_results <- cbind(
-  #     nrounds = round(est.nrounds.by.param_combo_id$nrounds),
-  #     tune_results
-  #   )
-  #   n_params <- n_params + 1
-  # } /XGBoost
+  } # /LightGBM, XGBoost
 
   ## LINAD ----
   # Each cell selected its own leaf count on its resample's validation fold;
@@ -756,14 +715,24 @@ make_grid_cell_runner <- function(
         "lambda.1se"
       ]]
     }
-    if (algorithm == "LightGBM" && is.null(hyperparams1[["nrounds"]])) {
+    if (
+      algorithm %in%
+        c("LightGBM", "XGBoost") &&
+        is.null(hyperparams1[["nrounds"]])
+    ) {
       # Each cell trains with its held-out fold as the validation set, from
-      # which `lgb.train()` records `best_iter`: by early stopping, or, under
-      # "dart" boosting, as the iteration that optimizes the validation metric.
-      best_iter <- mod1@model[["best_iter"]]
+      # which the backend records the best iteration: by early stopping, or,
+      # under the "dart" boosting of LightGBM, as the iteration that optimizes
+      # the validation metric.
+      best_iter <- if (algorithm == "XGBoost") {
+        xgboost_best_iteration(mod1@model)
+      } else {
+        mod1@model[["best_iter"]]
+      }
       if (is.null(best_iter) || is.na(best_iter) || best_iter < 1L) {
         rtemis.core::abort(
-          "LightGBM reported no best iteration for a tuning fit with a ",
+          algorithm,
+          " reported no best iteration for a tuning fit with a ",
           "validation set (best_iter: ",
           if (is.null(best_iter)) "NULL" else best_iter,
           "). Set `force_nrounds` to train a fixed number of rounds.",

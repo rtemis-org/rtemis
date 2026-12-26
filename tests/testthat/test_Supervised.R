@@ -142,13 +142,16 @@ one_fit <- list(
   LinearSVM = function() setup_LinearSVM(),
   RadialSVM = function() setup_RadialSVM(),
   SPLS = function() setup_SPLS(k = 2L, eta = 0.3),
-  TabNet = function() setup_TabNet(epochs = 3L, learn_rate = .01)
+  TabNet = function() setup_TabNet(epochs = 3L, learn_rate = .01),
+  XGBoost = function() setup_XGBoost(force_nrounds = 20L)
 )
 # Isotonic fits one feature; NNLS takes numeric features only.
 one_fit_features <- list(Isotonic = "V3", NNLS = paste0("V", 1:5))
 
 test_that("one fit is declared for every supervised algorithm", {
-  expect_setequal(names(one_fit), supervised_algorithms[["name"]])
+  # `test_Survival.R` fits the algorithms that perform survival only.
+  traits <- .supervised_algorithms()
+  expect_setequal(names(one_fit), traits[["name"]][traits[["regression"]]])
 })
 
 for (algorithm in names(one_fit)) {
@@ -1719,6 +1722,54 @@ test_that("train() LightGBM Multiclass Classification succeeds", {
   expect_s7_class(modt_c3_lightgbm, Classification)
 })
 
+## {XGBoost}[train]<Regression> ----
+test_that("train() XGBoost Regression succeeds", {
+  skip_if_not_installed("xgboost")
+  model <- train(
+    x = datr_train,
+    dat_test = datr_test,
+    hyperparameters = setup_XGBoost(force_nrounds = 50L),
+    execution_config = setup_SerialExecution()
+  )
+  expect_s7_class(model, Regression)
+})
+
+## {XGBoost}[train]<RegressionRes> Autotune nrounds ----
+test_that("train() Res XGBoost Regression with autotune nrounds succeeds", {
+  skip_if_not_installed("xgboost")
+  model <- train(
+    x = datr_train,
+    hyperparameters = setup_XGBoost(max_nrounds = 10L),
+    outer_resampling_config = setup_KFold(n_resamples = N_RESAMPLES),
+    execution_config = setup_SerialExecution()
+  )
+  expect_s7_class(model, RegressionRes)
+})
+
+## {XGBoost}[train]<Classification> ----
+test_that("train() XGBoost Classification succeeds", {
+  skip_if_not_installed("xgboost")
+  model <- train(
+    x = datc2_train,
+    dat_test = datc2_test,
+    hyperparameters = setup_XGBoost(force_nrounds = 20L),
+    execution_config = setup_SerialExecution()
+  )
+  expect_s7_class(model, Classification)
+})
+
+## {XGBoost}[train]<Classification> Multiclass ----
+test_that("train() XGBoost Multiclass Classification succeeds", {
+  skip_if_not_installed("xgboost")
+  model <- train(
+    x = datc3_train,
+    dat_test = datc3_test,
+    hyperparameters = setup_XGBoost(force_nrounds = 20L),
+    execution_config = setup_SerialExecution()
+  )
+  expect_s7_class(model, Classification)
+})
+
 ## {LightRuleFit}[train]<Regression> ----
 mod_r_lightrlft_l1l2 <- train(
   x = datr_train,
@@ -1819,6 +1870,21 @@ if (torch_available()) {
     expect_s7_class(mod_r_tabnet, Regression)
   })
 }
+
+## {TabNet}[train]<Regression> /\\Error constant predictor ----
+test_that("train() TabNet names a constant predictor", {
+  skip_if_not(torch_available())
+  constant <- data.frame(k = 1, datr_train)
+  expect_error(
+    train(
+      constant,
+      hyperparameters = setup_TabNet(epochs = 1L),
+      verbosity = 0L
+    ),
+    "`k` is constant",
+    class = "rtemis_value_error"
+  )
+})
 
 ## {TabNet}[train]<Classification> ----
 if (torch_available()) {
@@ -2939,24 +3005,48 @@ if (mlp_installed) {
 
   ## {MLP}[predict]<Regression> /\\Error missing values ----
   test_that("predict() MLP names the features holding missing values", {
-    # Both kinds, and the categorical one is why this is tested: the
-    # preprocessor codes NA as NA by design, so an unchecked NA index reaches
-    # nn_embedding as an out-of-range lookup and libtorch reports it with a
-    # C++ trace naming no column.
+    # Both kinds: the internal preprocessor codes a missing category as NA, an
+    # index that libtorch reports with a C++ trace naming no column.
     newdata_numeric <- features(datr_test)
     newdata_numeric[["V1"]][1L] <- NA
     expect_error(
       predict(mod_r_mlp, newdata_numeric),
-      "'V1'",
-      class = "rtemis_value_error"
+      "`V1` has some",
+      class = "rtemis_missing_data"
     )
     newdata_factor <- features(datr_test)
     newdata_factor[["g"]][1L] <- NA
     expect_error(
       predict(mod_r_mlp, newdata_factor),
-      "'g'",
-      class = "rtemis_value_error"
+      "`g` has some",
+      class = "rtemis_missing_data"
     )
+  })
+
+  ## {MLP}[train]<Regression> /\\Error constant predictor ----
+  test_that("train() MLP names a constant predictor", {
+    # Standardizing it gives NaN, on which a fit completes and predicts NaN.
+    datr_constant <- data.frame(k = 1, datr_train)
+    fit <- function(...) {
+      train(
+        datr_constant,
+        hyperparameters = setup_MLP(
+          hidden_units = c(8L),
+          max_epochs = 2L,
+          batch_size = 64L,
+          seed = 2025L
+        ),
+        verbosity = 0L,
+        ...
+      )
+    }
+    expect_error(fit(), "`k` is constant", class = "rtemis_value_error")
+    mod <- fit(
+      preprocessor_config = setup_SupervisedPreprocessor(
+        remove_constants = TRUE
+      )
+    )
+    expect_false(anyNA(predict(mod, features(datr_constant))))
   })
 
   ## {MLP}[train]<Regression> All features categorical ----
@@ -5588,11 +5678,8 @@ test_that("a meta learner's record carries one block per library entry", {
 # the convention `references/testing.md` sets, so a block that does not follow
 # it is invisible here -- which is the cost of the convention being the index.
 #
-# `surv` is deliberately not read. It does not mean what `class` and `reg` mean:
-# those say what *rtemis* does with an outcome, and `supervised_type()` resolves
-# only Classification and Regression, so no survival run exists to test. The
-# column says what the *backend* can do. When survival lands, `surv` joins the
-# claims below in the same edit that gives `supervised_type()` a third answer.
+# Survival is absent here: `test_Survival.R` iterates over the algorithms that
+# declare it.
 test_that("every algorithm is tested on every outcome type it supports", {
   src <- readLines(test_path("test_Supervised.R"))
   headers <- grep("## \\{[A-Za-z0-9]+\\}\\[train\\]<", src, value = TRUE)
@@ -5604,8 +5691,12 @@ test_that("every algorithm is tested on every outcome type it supports", {
   for (i in seq_len(NROW(supervised_algorithms))) {
     name <- supervised_algorithms[["name"]][[i]]
     claims <- c(
-      Regression = isTRUE(as.logical(supervised_algorithms[["reg"]][[i]])),
-      Classification = isTRUE(as.logical(supervised_algorithms[["class"]][[i]]))
+      Regression = isTRUE(as.logical(supervised_algorithms[["regression"]][[
+        i
+      ]])),
+      Classification = isTRUE(as.logical(supervised_algorithms[[
+        "classification"
+      ]][[i]]))
     )
     for (block in names(claims)[claims]) {
       if (!tested(name, block)) {

@@ -15,7 +15,8 @@ set_outcome(dat, outcome_column)
 object of same class as \code{data}
 }
 \description{
-Move outcome to last column
+For a survival outcome held in a time and an event column, use
+\link{set_survival_outcome}.
 }
 \examples{
 ir <- set_outcome(iris, "Sepal.Length")

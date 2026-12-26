@@ -225,6 +225,8 @@ meta_fit <- function(learner, dat, weights, execution_config, verbosity) {
 #' @param execution_config Optional `ExecutionConfig`: Where the prediction
 #' runs; NULL means the host's defaults.
 #' @param verbosity Integer: Verbosity level.
+#' @param complete Logical: If TRUE, a case with a missing predictor is an error
+#' where the model would predict `NA` for it.
 #'
 #' @return Numeric vector.
 #'
@@ -235,13 +237,17 @@ meta_predict <- function(
   model,
   newdata,
   execution_config = NULL,
-  verbosity = 0L
+  verbosity = 0L,
+  complete = FALSE
 ) {
   predicted <- predict_supervised_(
     model,
     newdata,
     execution_config = execution_config,
-    verbosity = verbosity
+    verbosity = verbosity,
+    # The cases can be any argument of the function the user called.
+    where = "the new cases",
+    complete = complete
   )
   if (model@type == "Classification") {
     positive_prob(predicted)

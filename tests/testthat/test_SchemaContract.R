@@ -115,6 +115,8 @@
     list(RangerHyperparameters, "setup_Ranger"),
     list(SPLSHyperparameters, "setup_SPLS"),
     list(KNNHyperparameters, "setup_KNN"),
+    list(AFTHyperparameters, "setup_AFT"),
+    list(XGBoostHyperparameters, "setup_XGBoost"),
     list(MARSHyperparameters, "setup_MARS"),
     list(BARTHyperparameters, "setup_BART"),
     list(HALHyperparameters, "setup_HAL"),
@@ -158,7 +160,8 @@
     list(SuperConfigPaths, "setup_SuperConfig"),
     list(DecomposeConfig, "setup_DecomposeConfig"),
     list(ClusterConfig, "setup_ClusterConfig"),
-    list(NystromConfig, "setup_Nystrom")
+    list(NystromConfig, "setup_Nystrom"),
+    list(SurvivalOutcomeConfig, "setup_SurvivalOutcome")
   )
 )
 
@@ -176,6 +179,12 @@
   "SupervisedRes",
   "RegressionRes",
   "ClassificationRes",
+  "Survival",
+  "SurvivalRes",
+  "SurvivalOutcome",
+  "SurvivalPrediction",
+  "SurvivalMetrics",
+  "SurvivalMetricsRes",
   "Resampler",
   "Implementation",
   "VariableImportance",
@@ -267,8 +276,13 @@ test_that("every setup_* backing a schema takes no mandatory argument", {
   # The premise of the whole contract. A config schema requires nothing because
   # a user is never obliged to supply anything -- if that stops being true for
   # some argument, the schema and the API have silently diverged and a document
-  # the schema accepts will fail at `do.call(setup_*, doc)`.
-  for (nm in unique(vapply(.contract_classes, `[[`, character(1L), "setup"))) {
+  # the schema accepts will fail at `do.call(setup_*, doc)`. The exception is a
+  # structural property, which the schema requires as well.
+  entries <- .contract_classes[
+    !duplicated(vapply(.contract_classes, `[[`, character(1L), "setup"))
+  ]
+  for (entry in entries) {
+    nm <- entry[["setup"]]
     fm <- formals(get(nm, envir = asNamespace("rtemis")))
     # `formals()` on a zero-argument function (`setup_LOOCV()`) returns NULL
     # rather than an empty pairlist -- the strongest case of "no mandatory
@@ -287,7 +301,7 @@ test_that("every setup_* backing a schema takes no mandatory argument", {
     )])
     expect_identical(
       mandatory,
-      character(),
+      as.character(schema_publication(entry[["cls"]])@structural),
       info = paste0(nm, "() has mandatory formal(s)")
     )
   }
@@ -371,13 +385,18 @@ test_that("every setup_* export is classified", {
 })
 
 
-test_that("config schemas declare no required beyond a discriminator", {
+test_that("config schemas require only structural properties", {
   skip_on_cran()
   for (entry in .contract_classes) {
     schema <- .contract_schema(entry)
     stray <- setdiff(
       as.character(schema[["required"]]),
-      c("$schema", "algorithm", "type")
+      c(
+        "$schema",
+        "algorithm",
+        "type",
+        schema_publication(entry[["cls"]])@structural
+      )
     )
     expect_identical(stray, character(), info = entry[["cls"]]@name)
   }

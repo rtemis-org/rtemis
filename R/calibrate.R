@@ -236,3 +236,26 @@ method(calibrate, ClassificationRes) <- function(
   }
   modres_cal
 } # /rtemis::calibrate.ClassificationRes
+
+
+# %% calibrate.Supervised ----
+# A model without class probabilities.
+method(calibrate, Supervised) <- function(
+  x,
+  hyperparameters = NULL,
+  execution_config = NULL,
+  verbosity = 1L,
+  ...
+) {
+  check_task_supported(x@type, "calibrate", supported = "Classification")
+} # /rtemis::calibrate.Supervised
+
+method(calibrate, SupervisedRes) <- function(
+  x,
+  hyperparameters = NULL,
+  execution_config = NULL,
+  verbosity = 1L,
+  ...
+) {
+  check_task_supported(x@type, "calibrate", supported = "Classification")
+} # /rtemis::calibrate.SupervisedRes

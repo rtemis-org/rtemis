@@ -350,9 +350,14 @@ method(print, VariableImportance) <- function(x, output_type = NULL, ...) {
 # ClassificationRes: plot_metric, plot_true_pred, plot_roc, plot_pr
 
 # %% SUPERVISED_TYPES ----
-# The two kinds of supervised learning rtemis performs, decided by the outcome:
-# a factor gives Classification, anything numeric gives Regression.
-SUPERVISED_TYPES <- c("Regression", "Classification")
+# The kinds of supervised learning rtemis performs, decided by the outcome: a
+# factor gives Classification, a survival outcome gives Survival, and anything
+# numeric gives Regression. The order is that of the alternatives in the unions
+# of `Supervised` and `SupervisedRes`, which the type selects by position.
+SUPERVISED_TYPES <- c("Regression", "Classification", "Survival")
+
+# Tasks that `review()` and `writeup()` describe.
+REVIEWED_TYPES <- c("Regression", "Classification")
 
 
 # %% Supervised ----
@@ -417,76 +422,100 @@ Supervised <- schema_class(
         `rtemis-ml::ExecutionConfig` = "https://schema.rtemis.org/execution/python/v1/schema.json"
       )
     ),
-    # The outcome, in the same shape as the predictions it is compared against:
-    # numeric for regression, a factor of its levels for classification.
+    # The outcome: numeric for regression, a factor of its levels for
+    # classification, and a `SurvivalOutcome` for survival.
     y_training = prop_state(prop_union(
       list(
         prop_external(prop_array(prop_float(NULL, nullable = TRUE))),
-        prop_external(prop_factor(allow_missing = TRUE))
+        prop_external(prop_factor(allow_missing = TRUE)),
+        prop_object(SurvivalOutcome)
       ),
       nullable = FALSE,
-      description = "Observed outcomes for the training sample, in row order. Numeric values or categorical levels and codes; unavailable values are null."
+      description = "Observed outcomes for the training sample, in row order. Numeric values, categorical levels and codes, or a survival outcome; unavailable values are null."
     )),
     y_validation = prop_state(prop_union(
       list(
         prop_external(prop_array(prop_float(NULL, nullable = TRUE))),
-        prop_external(prop_factor(allow_missing = TRUE))
+        prop_external(prop_factor(allow_missing = TRUE)),
+        prop_object(SurvivalOutcome)
       ),
       nullable = TRUE,
-      description = "Observed outcomes for the validation sample, in row order. Numeric values or categorical levels and codes; unavailable values are null."
+      description = "Observed outcomes for the validation sample, in row order. Numeric values, categorical levels and codes, or a survival outcome; unavailable values are null."
     )),
     y_test = prop_state(prop_union(
       list(
         prop_external(prop_array(prop_float(NULL, nullable = TRUE))),
-        prop_external(prop_factor(allow_missing = TRUE))
+        prop_external(prop_factor(allow_missing = TRUE)),
+        prop_object(SurvivalOutcome)
       ),
       nullable = TRUE,
-      description = "Observed outcomes for the test sample, in row order. Numeric values or categorical levels and codes; unavailable values are null."
+      description = "Observed outcomes for the test sample, in row order. Numeric values, categorical levels and codes, or a survival outcome; unavailable values are null."
     )),
     # Regression predicts numeric, classification predicts a factor of the
-    # outcome's levels; there is no third case.
+    # outcome's levels, and survival predicts a `SurvivalPrediction`.
     predicted_training = prop_state(prop_union(
       list(
         prop_external(prop_array(prop_float(NULL, nullable = TRUE))),
-        prop_external(prop_factor(allow_missing = TRUE))
+        prop_external(prop_factor(allow_missing = TRUE)),
+        prop_object(SurvivalPrediction)
       ),
       nullable = FALSE,
-      description = "Predictions for the training sample, in row order. Numeric values or categorical levels and codes; unavailable values are null."
+      description = "Predictions for the training sample, in row order. Numeric values, categorical levels and codes, or a survival prediction; unavailable values are null."
     )),
     predicted_validation = prop_state(prop_union(
       list(
         prop_external(prop_array(prop_float(NULL, nullable = TRUE))),
-        prop_external(prop_factor(allow_missing = TRUE))
+        prop_external(prop_factor(allow_missing = TRUE)),
+        prop_object(SurvivalPrediction)
       ),
       nullable = TRUE,
-      description = "Predictions for the validation sample, in row order. Numeric values or categorical levels and codes; unavailable values are null."
+      description = "Predictions for the validation sample, in row order. Numeric values, categorical levels and codes, or a survival prediction; unavailable values are null."
     )),
     predicted_test = prop_state(prop_union(
       list(
         prop_external(prop_array(prop_float(NULL, nullable = TRUE))),
-        prop_external(prop_factor(allow_missing = TRUE))
+        prop_external(prop_factor(allow_missing = TRUE)),
+        prop_object(SurvivalPrediction)
       ),
       nullable = TRUE,
-      description = "Predictions for the test sample, in row order. Numeric values or categorical levels and codes; unavailable values are null."
+      description = "Predictions for the test sample, in row order. Numeric values, categorical levels and codes, or a survival prediction; unavailable values are null."
     )),
     metrics_training = prop_state(prop_union(
-      list(prop_object(RegressionMetrics), prop_object(ClassificationMetrics)),
+      list(
+        prop_object(RegressionMetrics),
+        prop_object(ClassificationMetrics),
+        prop_object(SurvivalMetrics)
+      ),
       nullable = FALSE,
       description = "Metrics for the training sample."
     )),
     metrics_validation = prop_state(prop_union(
-      list(prop_object(RegressionMetrics), prop_object(ClassificationMetrics)),
+      list(
+        prop_object(RegressionMetrics),
+        prop_object(ClassificationMetrics),
+        prop_object(SurvivalMetrics)
+      ),
       nullable = TRUE,
       description = "Metrics for the validation sample."
     )),
     metrics_test = prop_state(prop_union(
-      list(prop_object(RegressionMetrics), prop_object(ClassificationMetrics)),
+      list(
+        prop_object(RegressionMetrics),
+        prop_object(ClassificationMetrics),
+        prop_object(SurvivalMetrics)
+      ),
       nullable = TRUE,
       description = "Metrics for the test sample."
     )),
     xnames = prop_string(
       vector = TRUE,
       description = "Predictor names in the order expected by the fitted model."
+    ),
+    # Output of `predictor_types()` for the data as supplied, before
+    # preprocessing. Assigned by `train()` after construction.
+    predictor_types = prop_runtime(
+      "Type of each predictor in the data supplied to training, which new data must match.",
+      cls = class_character
     ),
     varimp = prop_object(
       VariableImportance,
@@ -580,6 +609,8 @@ Supervised <- schema_class(
               id = paste0("supervised.rows.", observed, ".", predicted),
               left = observed,
               right = predicted,
+              left_rows = "time",
+              right_rows = "risk_score",
               message = paste0(
                 observed,
                 " and ",
@@ -668,10 +699,68 @@ Supervised <- schema_class(
 ) # /rtemis::Supervised
 
 
+# %% check_new_types ----
+#' Compare new data with the predictor types a model records
+#'
+#' A model saved by a version that records no types is not checked.
+#'
+#' @param object `Supervised` object.
+#' @param newdata tabular data: New data, before any preprocessing.
+#' @param where Character: The data in the message, such as `"`newdata`"`.
+#'
+#' @return NULL, invisibly.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+check_new_types <- function(object, newdata, where) {
+  if (prop_exists(object, "predictor_types")) {
+    check_predictor_types(newdata, object@predictor_types, where)
+  }
+  invisible(NULL)
+} # /rtemis::check_new_types
+
+
+# %% check_new_cases ----
+#' Check cases that every prediction of a quantity depends on
+#'
+#' A conformal threshold and the bounds of a case rest on a prediction for each
+#' case. The cases are checked before they are predicted, and an error names
+#' them as `where`. A missing value is one that the user's preprocessing leaves,
+#' so data without any skip the transformation.
+#'
+#' @param object `Supervised` object.
+#' @param newdata tabular data: Predictors, before any preprocessing.
+#' @param where Character: The data in the message, such as `"`newdata`"`.
+#'
+#' @return NULL, invisibly.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+check_new_cases <- function(object, newdata, where) {
+  check_new_types(object, newdata, where)
+  if (is.null(object@preprocessor) && is.null(object@decomposition)) {
+    check_predictor_names(newdata, object@xnames, where)
+  }
+  if (anyNA(newdata)) {
+    supervised_features(
+      object,
+      newdata,
+      verbosity = 0L,
+      where = where,
+      complete = TRUE
+    )
+  }
+  invisible(NULL)
+} # /rtemis::check_new_cases
+
+
 # %% supervised_features ----
 #' Put `newdata` in the shape the fitted backend was trained on
 #'
-#' Re-applies, in order, the stored user preprocessor and decomposition,
+#' Requires each predictor to have the type it had in the training data, then
+#' re-applies, in order, the stored user preprocessor and decomposition,
 #' enforces predictor names and order, then applies the algorithm-internal
 #' preprocessor.
 #'
@@ -684,6 +773,10 @@ Supervised <- schema_class(
 #' @param execution_config Optional `ExecutionConfig`: Where the stored
 #' decomposition is applied; NULL means the host's defaults.
 #' @param verbosity Integer: Verbosity level.
+#' @param where Character: The data in an error message: the argument that holds
+#' `newdata` in the function the user called.
+#' @param complete Logical: If TRUE, an algorithm that predicts `NA` for a case
+#' with a missing predictor refuses the case as well.
 #'
 #' @return `newdata`, transformed.
 #'
@@ -694,9 +787,13 @@ supervised_features <- function(
   object,
   newdata,
   execution_config = NULL,
-  verbosity = 1L
+  verbosity = 1L,
+  where = "`newdata`",
+  complete = FALSE
 ) {
   check_inherits(newdata, "data.frame")
+  # Before any preprocessing, on the columns as `train()` received them.
+  check_new_types(object, newdata, where)
 
   # Apply user-specified preprocessor if available
   if (!is.null(object@preprocessor)) {
@@ -728,29 +825,13 @@ supervised_features <- function(
   # runs at that same point. An internal preprocessor that widens the frame
   # (one-hot encoding a factor) would otherwise be compared against names that
   # predate the encoding and fail on data that is in fact correct.
-  if (!identical(names(newdata), object@xnames)) {
-    extra_cols <- setdiff(names(newdata), object@xnames)
-    missing_cols <- setdiff(object@xnames, names(newdata))
-    rtemis.core::abort(
-      "Predictor names and order in newdata must exactly match training data.\n",
-      "Expected ",
-      length(object@xnames),
-      " columns; got ",
-      NCOL(newdata),
-      ".\n",
-      if (length(extra_cols) > 0L) {
-        paste0("Unexpected columns: ", paste(extra_cols, collapse = ", "))
-      } else {
-        "Unexpected columns: none."
-      },
-      "\n",
-      if (length(missing_cols) > 0L) {
-        paste0("Missing columns: ", paste(missing_cols, collapse = ", "))
-      } else {
-        "Missing columns: none."
-      },
-      class = c("rtemis_dim_error", "rtemis_data_error")
-    )
+  check_predictor_names(newdata, object@xnames, where)
+  if (
+    complete ||
+      identical(object@type, "Survival") ||
+      !object@algorithm %in% SUPERVISED_PREDICTS_NA
+  ) {
+    check_complete_predictors(newdata, object@algorithm, object@type, where)
   }
 
   # Apply algorithm-specific preprocessor if available
@@ -778,9 +859,13 @@ supervised_features <- function(
 #' @param newdata tabular data: New data to predict.
 #' @param execution_config Optional `ExecutionConfig`: Where and with what the
 #' prediction runs; NULL means the host's defaults.
+#' @param times Optional Numeric: Times to predict survival at, for a survival
+#' model; NULL means the times of the stored predictions.
 #' @param verbosity Integer: Verbosity level.
+#' @param where,complete As for `supervised_features()`.
 #'
-#' @return Output of `predict_super()` (raw predictions / probabilities).
+#' @return Output of `predict_super()` (raw predictions / probabilities), or a
+#' `SurvivalPrediction` object for a survival model.
 #'
 #' @author EDG
 #' @keywords internal
@@ -789,8 +874,23 @@ predict_supervised_ <- function(
   object,
   newdata,
   execution_config = NULL,
-  verbosity = 1L
+  times = NULL,
+  verbosity = 1L,
+  where = "`newdata`",
+  complete = FALSE
 ) {
+  survival <- identical(object@type, "Survival")
+  if (!is.null(times)) {
+    if (!survival) {
+      rtemis.core::abort(
+        "`times` applies to a survival model, not to a ",
+        tolower(object@type),
+        " model.",
+        class = c("rtemis_unsupported_error", "rtemis_input_error")
+      )
+    }
+    times <- check_survival_times(times, object)
+  }
   # Resolved before the call, not inside it. `predict_super()` is an S7 generic
   # with explicit formals, so its dispatch frame holds each argument as a
   # promise; an error raised while one is being forced leaves that promise
@@ -801,8 +901,20 @@ predict_supervised_ <- function(
     object,
     newdata,
     execution_config = execution_config,
-    verbosity = verbosity
+    verbosity = verbosity,
+    where = where,
+    complete = complete
   )
+  if (survival) {
+    return(predict_survival(
+      model = object@model,
+      newdata = features,
+      times = times %||% object@predicted_training@times,
+      time_unit = object@y_training@time_unit,
+      execution_config = execution_config,
+      verbosity = verbosity
+    ))
+  }
   predicted <- predict_super(
     model = object@model,
     newdata = features,
@@ -830,12 +942,19 @@ predict_supervised_ <- function(
 #' Predict Method for `Supervised` objects
 #'
 #' @param object `Supervised` object.
-#' @param newdata data.frame or similar: New data to predict.
+#' @param newdata data.frame or similar: New data to predict, with the
+#' predictors of the training data in name, order, and type (numeric or factor).
 #' @param execution_config Optional `ExecutionConfig` object: Threads for a
 #' backend that threads at prediction are its `n_workers_algorithm`, or its
 #' worker count, and its `device` the compute device for a model that can move.
 #' `NULL` uses the host's default worker count and selects the device
 #' automatically -- the machine that predicts decides, not the one that trained.
+#' @param times Optional Numeric (0, Inf): For a survival model, the times to
+#' predict survival at, in increasing order; `NULL` uses the times of the stored
+#' predictions.
+#'
+#' @return Numeric vector for a regression, matrix of probabilities for a
+#' classification, and `SurvivalPrediction` object for a survival model.
 #'
 #' @noRd
 method(predict, Supervised) <- function(
@@ -843,12 +962,14 @@ method(predict, Supervised) <- function(
   newdata,
   execution_config = NULL,
   verbosity = 1L,
+  times = NULL,
   ...
 ) {
   predict_supervised_(
     object,
     newdata,
     execution_config = execution_config,
+    times = times,
     verbosity = verbosity
   )
 } # /rtemis::predict.Supervised
@@ -1393,6 +1514,23 @@ method(desc, Supervised) <- function(x) {
     } else {
       out <- paste0(out, ".")
     }
+  } else if (type == "Survival") {
+    out <- paste(
+      out,
+      "The concordance index was",
+      ddSci(x@metrics_training[["concordance"]]),
+      "on the training set"
+    )
+    if (!is.null(x@metrics_test)) {
+      out <- paste(
+        out,
+        "and",
+        ddSci(x@metrics_test[["concordance"]]),
+        "on the test set."
+      )
+    } else {
+      out <- paste0(out, ".")
+    }
   } else if (type == "Regression") {
     out <- paste(
       out,
@@ -1501,6 +1639,9 @@ Classification <- schema_class(
               id = paste0("classification.rows.", probabilities, ".", other),
               left = probabilities,
               right = other,
+              # Every declared alternative of the operand is countable; `type`
+              # excludes the survival one here.
+              right_rows = if (prefix == "y_") "time" else "risk_score",
               message = paste0(
                 probabilities,
                 " and ",
@@ -1907,6 +2048,103 @@ Regression <- schema_class(
 ) # /rtemis::Regression
 
 
+# %% Survival ----
+#' @title Survival
+#' @description
+#' Supervised subclass for survival models.
+#'
+#' The outcomes are supplied as `survival_outcome` columns and stored as
+#' `SurvivalOutcome` objects. The metrics of every sample weight for censoring
+#' with the training outcome of this fit.
+#'
+#' @author EDG
+#' @noRd
+Survival <- schema_class(
+  name = "Survival",
+  parent = Supervised,
+  publication = SchemaPublication(
+    kind = "report",
+    scope = "shared",
+    description = "Portable survival result."
+  ),
+  rules = list(RequireConditions(
+    id = "survival.type",
+    message = "type must identify survival.",
+    conditions = list(SchemaPredicate(property = "type", equals = "Survival"))
+  )),
+  constructor = function(
+    algorithm = NULL,
+    model = NULL,
+    preprocessor = NULL, # Preprocessor
+    preprocessor_internal = NULL, # Algorithm-specific preprocessor
+    decomposition = NULL, # Decomposition
+    hyperparameters = NULL, # Hyperparameters
+    tuner = NULL, # Tuner
+    execution_config, # ExecutionConfig
+    y_training = NULL,
+    y_validation = NULL,
+    y_test = NULL,
+    predicted_training = NULL,
+    predicted_validation = NULL,
+    predicted_test = NULL,
+    xnames = NULL,
+    varimp = NULL,
+    question = NULL,
+    data_fingerprint = NULL
+  ) {
+    y_training <- as_SurvivalOutcome(y_training)
+    y_validation <- as_SurvivalOutcome(y_validation)
+    y_test <- as_SurvivalOutcome(y_test)
+    # Metrics ----
+    sample_metrics <- function(true, predicted, sample) {
+      if (is.null(true)) {
+        return(NULL)
+      }
+      survival_metrics(
+        true,
+        predicted,
+        true_training = y_training,
+        sample = sample
+      )
+    }
+    new_object(
+      Supervised(
+        algorithm = algorithm,
+        model = model,
+        type = "Survival",
+        preprocessor = preprocessor,
+        preprocessor_internal = preprocessor_internal,
+        decomposition = decomposition,
+        hyperparameters = hyperparameters,
+        tuner = tuner,
+        execution_config = execution_config,
+        y_training = y_training,
+        y_validation = y_validation,
+        y_test = y_test,
+        predicted_training = predicted_training,
+        predicted_validation = predicted_validation,
+        predicted_test = predicted_test,
+        metrics_training = sample_metrics(
+          y_training,
+          predicted_training,
+          "Training"
+        ),
+        metrics_validation = sample_metrics(
+          y_validation,
+          predicted_validation,
+          "Validation"
+        ),
+        metrics_test = sample_metrics(y_test, predicted_test, "Test"),
+        xnames = xnames,
+        varimp = varimp,
+        question = question,
+        data_fingerprint = data_fingerprint
+      )
+    )
+  }
+) # /rtemis::Survival
+
+
 # %% make_Supervised ----
 make_Supervised <- function(
   algorithm = NULL,
@@ -1959,7 +2197,8 @@ make_Supervised <- function(
       binclasspos = binclasspos
     )
   } else {
-    Regression(
+    constructor <- if (is_survival_outcome(y_training)) Survival else Regression
+    constructor(
       algorithm = algorithm,
       model = model,
       preprocessor = preprocessor,
@@ -2020,7 +2259,8 @@ SupervisedRes <- schema_class(
     models = prop_state(prop_union(
       list(
         prop_collection(Regression, min_items = 1L),
-        prop_collection(Classification, min_items = 1L)
+        prop_collection(Classification, min_items = 1L),
+        prop_collection(Survival, min_items = 1L)
       ),
       description = "Fitted result for each successful resample, in resample_ids order."
     )),
@@ -2092,7 +2332,8 @@ SupervisedRes <- schema_class(
         prop_array(prop_external(prop_factor(
           allow_missing = TRUE,
           nullable = FALSE
-        )))
+        ))),
+        prop_array(prop_object(SurvivalOutcome, nullable = FALSE))
       ),
       description = "Observed outcomes for each training sample, in resample_ids order."
     )),
@@ -2105,7 +2346,8 @@ SupervisedRes <- schema_class(
         prop_array(prop_external(prop_factor(
           allow_missing = TRUE,
           nullable = TRUE
-        )))
+        ))),
+        prop_array(prop_object(SurvivalOutcome, nullable = TRUE))
       ),
       description = "Observed outcomes for each test sample, in resample_ids order; null entries preserve unavailable samples."
     )),
@@ -2119,7 +2361,8 @@ SupervisedRes <- schema_class(
         prop_array(prop_external(prop_factor(
           allow_missing = TRUE,
           nullable = FALSE
-        )))
+        ))),
+        prop_array(prop_object(SurvivalPrediction, nullable = FALSE))
       ),
       description = "Predictions for each training sample, in resample_ids order."
     )),
@@ -2132,21 +2375,24 @@ SupervisedRes <- schema_class(
         prop_array(prop_external(prop_factor(
           allow_missing = TRUE,
           nullable = TRUE
-        )))
+        ))),
+        prop_array(prop_object(SurvivalPrediction, nullable = TRUE))
       ),
       description = "Predictions for each test sample, in resample_ids order; null entries preserve unavailable samples."
     )),
     metrics_training = prop_state(prop_union(
       list(
         prop_object(RegressionMetricsRes),
-        prop_object(ClassificationMetricsRes)
+        prop_object(ClassificationMetricsRes),
+        prop_object(SurvivalMetricsRes)
       ),
       description = "Per-resample training metrics and aggregate summaries; res_metrics follows resample_ids order."
     )),
     metrics_test = prop_state(prop_union(
       list(
         prop_object(RegressionMetricsRes),
-        prop_object(ClassificationMetricsRes)
+        prop_object(ClassificationMetricsRes),
+        prop_object(SurvivalMetricsRes)
       ),
       description = "Per-resample test metrics and aggregate summaries; res_metrics follows resample_ids order."
     )),
@@ -2524,11 +2770,20 @@ method(`[[`, SupervisedRes) <- function(x, name) {
 #' Predict Method for SupervisedRes objects
 #'
 #' @param object `SupervisedRes` object.
-#' @param newdata data.frame or similar: New data to predict.
+#' @param newdata data.frame or similar: New data to predict, with the
+#' predictors of the training data in name, order, and type (numeric or factor).
 #' @param type Character: Type of prediction to output: "avg" applies `avg_fn` to
 #' the predictions of individual models, "all" returns the predictions of all models in a
 #' data.frame. "metrics" returns a list of data.frames with a) predictions from each model, b)
 #' the mean of the predictions, and c) the standard deviation of the predictions.
+#' For survival models, "avg" averages the survival curves and derives the
+#' median time and the risk score from the average, "all" returns a list of
+#' `SurvivalPrediction` objects, and the standard deviation of "metrics" is that
+#' of the survival, one row per case and one column per time. The median time and
+#' the risk score of an average are read at the times of the stored predictions,
+#' whatever `times` is.
+#' @param times Optional Numeric (0, Inf): For survival models, the times to
+#' predict survival at; `NULL` uses the times of the stored predictions.
 #' @param execution_config Optional `ExecutionConfig` object: Threads for a
 #' backend that threads at prediction; `NULL` uses the host's default worker
 #' count.
@@ -2542,6 +2797,7 @@ method(predict, SupervisedRes) <- function(
   type = c("avg", "all", "metrics"),
   avg_fn = "mean",
   execution_config = NULL,
+  times = NULL,
   ...
 ) {
   check_inherits(newdata, "data.frame")
@@ -2551,8 +2807,41 @@ method(predict, SupervisedRes) <- function(
   # classification. Collected as a list: `sapply()` would flatten a matrix into
   # a column and lose the class dimension.
   per_fold <- lapply(object@models, function(mod) {
-    predict(mod, newdata = newdata, execution_config = execution_config)
+    predict(
+      mod,
+      newdata = newdata,
+      execution_config = execution_config,
+      times = times
+    )
   })
+  if (identical(object@type, "Survival")) {
+    if (type == "all") {
+      return(per_fold)
+    }
+    # The averaged risk score and median time are read at the times of the run,
+    # whichever times survival is requested at.
+    average <- function(fn) {
+      if (is.null(times)) {
+        return(average_survival_predictions(per_fold, fn))
+      }
+      at_run_times <- lapply(object@models, function(mod) {
+        predict(mod, newdata = newdata, execution_config = execution_config)
+      })
+      average_survival_predictions(at_run_times, fn, requested = per_fold)
+    }
+    return(switch(
+      type,
+      avg = average(avg_fn),
+      metrics = list(
+        predictions = per_fold,
+        mean = average("mean"),
+        sd = aggregate_fold_predictions(
+          lapply(per_fold, function(x) x@survival),
+          "sd"
+        )
+      )
+    ))
+  }
   switch(
     type,
     all = fold_predictions(per_fold),
@@ -2985,6 +3274,78 @@ RegressionRes <- schema_class(
 ) # /rtemis::RegressionRes
 
 
+# %% SurvivalRes ----
+#' @title SurvivalRes
+#'
+#' @description
+#' SupervisedRes subclass for Resampled survival models.
+#'
+#' @author EDG
+#' @noRd
+SurvivalRes <- schema_class(
+  name = "SurvivalRes",
+  parent = SupervisedRes,
+  publication = SchemaPublication(
+    kind = "report",
+    scope = "shared",
+    description = "Portable survival results aggregated over successful resamples."
+  ),
+  rules = list(RequireConditions(
+    id = "survivalres.type",
+    message = "type must identify survival.",
+    conditions = list(SchemaPredicate(property = "type", equals = "Survival"))
+  )),
+  constructor = function(
+    algorithm,
+    models,
+    preprocessor_config = NULL,
+    decomposition_config = NULL,
+    hyperparameters,
+    tuner_config,
+    outer_resampler,
+    execution_config,
+    y_training,
+    y_test = NULL,
+    predicted_training = NULL,
+    predicted_test = NULL,
+    xnames = NULL,
+    varimp = NULL,
+    question = NULL,
+    data_fingerprint = NULL
+  ) {
+    new_object(
+      SupervisedRes(
+        algorithm = algorithm,
+        models = models,
+        type = "Survival",
+        preprocessor_config = preprocessor_config,
+        decomposition_config = decomposition_config,
+        hyperparameters = hyperparameters,
+        tuner_config = tuner_config,
+        outer_resampler = outer_resampler,
+        execution_config = execution_config,
+        y_training = y_training,
+        y_test = y_test,
+        predicted_training = predicted_training,
+        predicted_test = predicted_test,
+        metrics_training = SurvivalMetricsRes(
+          sample = "Training",
+          res_metrics = lapply(models, function(mod) mod@metrics_training)
+        ),
+        metrics_test = SurvivalMetricsRes(
+          sample = "Test",
+          res_metrics = lapply(models, function(mod) mod@metrics_test)
+        ),
+        xnames = xnames,
+        varimp = varimp,
+        question = question,
+        data_fingerprint = data_fingerprint
+      )
+    )
+  }
+) # /rtemis::SurvivalRes
+
+
 # %% desc.SupervisedRes ----
 method(desc, SupervisedRes) <- function(x, metric = NULL) {
   type <- x@type
@@ -3047,6 +3408,15 @@ method(desc, SupervisedRes) <- function(x, metric = NULL) {
       "in the training set and",
       ddSci(x@metrics_test@mean_metrics[[metric]]),
       "in the test set across "
+    )
+  } else if (type == "Survival") {
+    out <- paste(
+      out,
+      "The mean concordance index was",
+      ddSci(x@metrics_training@mean_metrics[["concordance"]]),
+      "on the training set and",
+      ddSci(x@metrics_test@mean_metrics[["concordance"]]),
+      "on the test set across "
     )
   } else if (type == "Regression") {
     out <- paste(
@@ -3185,7 +3555,8 @@ make_SupervisedRes <- function(
       data_fingerprint = data_fingerprint
     )
   } else {
-    RegressionRes(
+    constructor <- if (type == "Survival") SurvivalRes else RegressionRes
+    constructor(
       algorithm = algorithm,
       models = models,
       preprocessor_config = preprocessor_config,
@@ -3206,7 +3577,14 @@ make_SupervisedRes <- function(
   }
 } # /rtemis::make_SupervisedRes
 
-early_stopping_algs <- c("LightGBM", "LightRF", "LightRuleFit", "LINAD", "MLP")
+early_stopping_algs <- c(
+  "LightGBM",
+  "LightRF",
+  "LightRuleFit",
+  "LINAD",
+  "MLP",
+  "XGBoost"
+)
 
 
 # MLPModel ----
@@ -4031,8 +4409,8 @@ resample_entry <- function(x, ids, i) {
 #'
 #' @param sample Character: Sample name.
 #' @param resample Optional Character: Resample identifier.
-#' @param true Factor or numeric: True values.
-#' @param predicted Factor or numeric: Predicted values.
+#' @param true Factor, numeric, or `SurvivalOutcome`: True values.
+#' @param predicted Factor, numeric, or `SurvivalPrediction`: Predicted values.
 #' @param prob Optional numeric matrix or vector: Predicted probabilities, one
 #'   column per class it holds.
 #'
@@ -4046,6 +4424,13 @@ prediction_rows <- function(sample, resample, true, predicted, prob) {
   out <- data.table::data.table(sample = rep(sample, n))
   if (!is.null(resample)) {
     out[["resample"]] <- rep(resample, n)
+  }
+  if (S7_inherits(predicted, SurvivalPrediction)) {
+    out[["time"]] <- survival_time(true)
+    out[["event"]] <- as.integer(survival_event(true))
+    out[["risk_score"]] <- predicted@risk_score
+    out[["median_time"]] <- predicted@median_time
+    return(out)
   }
   out[["true"]] <- unname(true)
   out[["predicted"]] <- unname(predicted)
@@ -4116,7 +4501,7 @@ method(session_timeline, SupervisedRes) <- model_session_timeline
 #' Describe multiple Supervised or SupervisedRes objects
 #'
 #' @param x List of `Supervised` or `SupervisedRes` objects.
-#' @param metric Character: Metric to use for description. If NULL, uses "balanced_accuracy" for Classification and "rsq" for Regression.
+#' @param metric Character: Metric to use for description. If NULL, uses "balanced_accuracy" for Classification, "concordance" for Survival, and "rsq" for Regression.
 #' @param decimal_places Integer: Number of decimal places to round metrics to.
 #' @param output_type Character {"ansi", "html", or "plain"}: Output type.
 #'
@@ -4149,7 +4534,7 @@ method(desc, class_list) <- function(
   # Check that all models are of the same type
   if (!all(sapply(x, function(m) m@type == x[[1]]@type))) {
     rtemis.core::abort(
-      "All objects must be of the same supervised learning type (Classification or Regression).",
+      "All objects must be of the same supervised learning type (Classification, Regression, or Survival).",
       class = c("rtemis_value_error", "rtemis_input_error")
     )
   }
@@ -4192,11 +4577,12 @@ method(desc, class_list) <- function(
     )
     # 2. Get metric
     if (is.null(metric)) {
-      metric <- if (suptype == "Classification") {
-        "balanced_accuracy"
-      } else {
+      metric <- switch(
+        suptype,
+        Classification = "balanced_accuracy",
+        Survival = "concordance",
         "rsq"
-      }
+      )
     }
     metricv <- sapply(x, function(m) m@metrics_test@mean_metrics[[metric]])
   } # /SupervisedRes
@@ -4210,11 +4596,12 @@ method(desc, class_list) <- function(
     )
     # 2. Get metric
     if (is.null(metric)) {
-      metric <- if (suptype == "Classification") {
-        "balanced_accuracy"
-      } else {
+      metric <- switch(
+        suptype,
+        Classification = "balanced_accuracy",
+        Survival = "concordance",
         "rsq"
-      }
+      )
     }
     if (suptype == "Classification") {
       # Classification
@@ -4261,7 +4648,7 @@ method(desc, class_list) <- function(
 #'
 #' @details
 #' Extra arguments:
-#' - `metric`: Character: Metric to use for description. If NULL, uses "balanced_accuracy" for Classification and "rsq" for Regression.
+#' - `metric`: Character: Metric to use for description. If NULL, uses "balanced_accuracy" for Classification, "concordance" for Survival, and "rsq" for Regression.
 #' - `decimal_places`: Integer: Number of decimal places to round metrics to.
 #' - `output_type`: Character {"ansi", "html", or "plain"}: Output type.
 #'

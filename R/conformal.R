@@ -64,6 +64,34 @@ check_conformal_n <- function(n, alpha) {
 } # /rtemis::check_conformal_n
 
 
+# %% check_conformal_scores ----
+#' Require a nonconformity score for each calibration case
+#'
+#' Sorting drops a missing score, while the order statistic counts the case, so
+#' the threshold would be that of another miscoverage rate.
+#'
+#' @param scores Numeric: Calibration nonconformity scores.
+#'
+#' @return NULL, invisibly.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+check_conformal_scores <- function(scores) {
+  if (anyNA(scores)) {
+    rtemis.core::abort(
+      "Each calibration case must have an outcome and a prediction; ",
+      sum(is.na(scores)),
+      " of ",
+      length(scores),
+      " lack one.\nRemove the incomplete cases.",
+      class = c("rtemis_missing_data", "rtemis_data_error")
+    )
+  }
+  invisible(NULL)
+} # /rtemis::check_conformal_scores
+
+
 # %% conformal_quantile ----
 #' The calibrated threshold for a split construction
 #'
@@ -76,6 +104,7 @@ check_conformal_n <- function(n, alpha) {
 #' @keywords internal
 #' @noRd
 conformal_quantile <- function(scores, alpha) {
+  check_conformal_scores(scores)
   n <- length(scores)
   check_conformal_n(n, alpha)
   k <- conformal_order(n, alpha)
@@ -422,10 +451,11 @@ conformal_calibration_predictions <- function(
   if (!is.null(calibration)) {
     check_inherits(calibration, "data.frame")
     y <- outcome(calibration)
-    predicted <- predict(
+    check_new_cases(x, features(calibration), "`calibration`")
+    predicted <- predict_each_case(
       x,
-      newdata = as.data.frame(features(calibration)),
-      verbosity = 0L
+      as.data.frame(features(calibration)),
+      "`calibration`"
     )
     if (classification) {
       predicted <- full_prob_matrix(
@@ -548,6 +578,7 @@ method(conformal, Supervised) <- function(
   verbosity = 1L,
   ...
 ) {
+  check_task_supported(x@type, "conformal")
   check_inherits(newdata, "data.frame")
   config <- conformal_config_for(config, setup_SplitConformal())
 
@@ -560,6 +591,7 @@ method(conformal, Supervised) <- function(
       class = c("rtemis_unsupported_error", "rtemis_input_error")
     )
   }
+  check_new_cases(x, newdata, "`newdata`")
   if (identical(config@type, "CQR")) {
     return(conformal_cqr(
       x,
@@ -576,7 +608,7 @@ method(conformal, Supervised) <- function(
     verbosity = verbosity
   )
   score <- conformal_score_for(config@score, x@type)
-  predicted <- predict(x, newdata = newdata, verbosity = 0L)
+  predicted <- predict_each_case(x, newdata, "`newdata`")
 
   region_args <- list(
     algorithm = x@algorithm,
@@ -692,6 +724,7 @@ conformal_cqr <- function(x, newdata, calibration, config, verbosity = 1L) {
 
   quantiles <- c(config@alpha / 2, 1 - config@alpha / 2)
   y <- as.numeric(outcome(calibration))
+  check_new_cases(x, features(calibration), "`calibration`")
   calibration_q <- supervised_quantiles(
     x,
     as.data.frame(features(calibration)),
@@ -750,6 +783,44 @@ conformal_cqr <- function(x, newdata, calibration, config, verbosity = 1L) {
     upper = upper
   )
 } # /rtemis::conformal_cqr
+
+
+# %% predict_each_case ----
+#' Predict, requiring a prediction for each case
+#'
+#' `check_new_cases()` covers an algorithm that takes no missing predictor. A
+#' `ConditionalSuperLearner` takes them where its experts do, and an expert that
+#' does not returns `NA` for the cases routed to it.
+#'
+#' @param x `Supervised` object.
+#' @param newdata tabular data: Cases to predict.
+#' @param where Character: The data in the message, such as `"`newdata`"`.
+#'
+#' @return Output of `predict()`.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+predict_each_case <- function(x, newdata, where) {
+  predicted <- predict(x, newdata = newdata, verbosity = 0L)
+  unpredicted <- rowSums(is.na(as.matrix(predicted))) > 0L
+  if (any(unpredicted)) {
+    rtemis.core::abort(
+      "Each case in ",
+      where,
+      " must have a prediction, and ",
+      x@algorithm,
+      " returned `NA` for ",
+      sum(unpredicted),
+      " of ",
+      length(unpredicted),
+      ".\nRemove the cases with missing predictors, or train with ",
+      "`preprocessor_config = setup_SupervisedPreprocessor(impute = TRUE)`.",
+      class = c("rtemis_missing_data", "rtemis_data_error")
+    )
+  }
+  predicted
+} # /rtemis::predict_each_case
 
 
 # %% supervised_quantiles ----
@@ -919,6 +990,7 @@ method(conformal, SupervisedRes) <- function(
   verbosity = 1L,
   ...
 ) {
+  check_task_supported(x@type, "conformal")
   check_inherits(newdata, "data.frame")
   config <- conformal_config_for(config, setup_CVPlus())
   if (!identical(config@type, "CVPlus")) {
@@ -940,6 +1012,9 @@ method(conformal, SupervisedRes) <- function(
     )
   }
 
+  for (model in x@models) {
+    check_new_cases(model, newdata, "`newdata`")
+  }
   n <- conformal_fold_structure(x)
   check_conformal_n(n, config@alpha)
   score <- conformal_score_for(config@score, x@type)
@@ -1033,6 +1108,7 @@ cvplus_interval <- function(x, newdata, alpha) {
     ),
     use.names = FALSE
   )
+  check_conformal_scores(residuals)
   # Which fold each residual came from, so a fold's prediction can be paired
   # with its own residuals without re-deriving the indices.
   fold_of <- rep(
@@ -1044,7 +1120,7 @@ cvplus_interval <- function(x, newdata, alpha) {
   fold_predictions <- vapply(
     x@models,
     function(model) {
-      as.numeric(predict(model, newdata = newdata, verbosity = 0L))
+      as.numeric(predict_each_case(model, newdata, "`newdata`"))
     },
     numeric(nrow(newdata))
   )
@@ -1130,13 +1206,14 @@ cross_conformal_set <- function(x, newdata, alpha, score, classes, seed) {
     ),
     use.names = FALSE
   )
+  check_conformal_scores(calibration)
 
   # One pass per fold: the probabilities this fold's model gives `newdata`, used
   # both for the candidate scores each calibration score is compared against and
   # for the ensemble average reported alongside the sets.
   fold_prob <- lapply(x@models, function(model) {
     full_prob_matrix(
-      predict(model, newdata = newdata, verbosity = 0L),
+      predict_each_case(model, newdata, "`newdata`"),
       classes,
       binclasspos
     )

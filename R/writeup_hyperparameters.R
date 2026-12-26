@@ -88,6 +88,16 @@ method(hyperparameter_applies, LightCARTHyperparameters) <-
 method(hyperparameter_applies, LightRuleFitHyperparameters) <-
   lightgbm_hyperparameter_applies
 
+method(hyperparameter_applies, XGBoostHyperparameters) <- function(
+  hyperparameters,
+  name,
+  selected
+) {
+  hyperparameter_in_effect(hyperparameters, name) &&
+    !(startsWith(name, "aft_") &&
+      !identical(hyperparameters[["objective"]], "survival:aft"))
+}
+
 method(hyperparameter_applies, MLPHyperparameters) <- function(
   hyperparameters,
   name,

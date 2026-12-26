@@ -2,9 +2,24 @@
 # ::rtemis::
 # 2024- EDG rtemis.org
 
+# %% supervised_type ----
+#' Supervised learning task of a data set
+#'
+#' The class of the outcome, the last column, determines the task.
+#'
+#' @param dat Tabular data: Outcome in the last column.
+#'
+#' @return Character \{"Regression", "Classification", "Survival"\}.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
 supervised_type <- function(dat) {
-  if (is.factor(outcome(dat))) {
+  y <- outcome(dat)
+  if (is.factor(y)) {
     "Classification"
+  } else if (is_survival_outcome(y)) {
+    "Survival"
   } else {
     "Regression"
   }
@@ -198,6 +213,9 @@ check_supervised_inputs <- function(x, y = NULL) {
 }
 
 #' Move outcome to last column
+#'
+#' For a survival outcome held in a time and an event column, use
+#' [set_survival_outcome].
 #'
 #' @param dat tabular dataset.
 #' @param outcome_column Character: Name of outcome column.
@@ -530,7 +548,8 @@ class_imbalance <- function(x) {
 #' call later.
 #'
 #' @param dat Tabular data.
-#' @param outcome Optional Character: Name of the outcome column.
+#' @param outcome Optional Character or `SurvivalOutcomeConfig`: Name of the
+#'   outcome column, or the time and event columns of a survival outcome.
 #' @param features Optional Character: Names of the predictor columns.
 #' @param weights Optional Character: Name of the weights column.
 #'
@@ -549,7 +568,9 @@ project_frame <- function(
     return(dat)
   }
   present <- names(dat)
-  missing_named <- setdiff(c(outcome, features, weights), present)
+  survival <- S7_inherits(outcome, SurvivalOutcomeConfig)
+  outcome_columns <- if (survival) c(outcome@time, outcome@event) else outcome
+  missing_named <- setdiff(c(outcome_columns, features, weights), present)
   if (length(missing_named) > 0L) {
     rtemis.core::abort(
       "Column(s) not in the data: ",
@@ -561,16 +582,25 @@ project_frame <- function(
   }
   # With no `outcome` named, the convention still holds and the last column is
   # it -- so it has to be kept even when `features` does not list it.
-  outcome_column <- outcome %||% present[length(present)]
+  outcome_columns <- outcome_columns %||% present[length(present)]
   keep <- if (is.null(features)) {
     present
   } else {
-    unique(c(features, weights, outcome_column))
+    unique(c(features, weights, outcome_columns))
   }
   dat <- if (is.data.table(dat)) {
     dat[, keep, with = FALSE]
   } else {
     dat[, keep, drop = FALSE]
   }
-  set_outcome(dat, outcome_column)
+  if (survival) {
+    set_survival_outcome(
+      dat,
+      time = outcome@time,
+      event = outcome@event,
+      time_unit = outcome@time_unit
+    )
+  } else {
+    set_outcome(dat, outcome_columns)
+  }
 } # /rtemis::project_frame

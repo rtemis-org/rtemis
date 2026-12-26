@@ -1,6 +1,9 @@
+absoluteerror
 accuracies
 AddTree
 AE
+AFTHyperparameters
+al
 ALTREP
 APS
 ARFF
@@ -18,6 +21,7 @@ Barmode
 Bienenstock
 Biometrics
 Biometrika
+Califf
 Calinski
 canberra
 Candes
@@ -48,6 +52,7 @@ DBSCAN
 DBSCAN's
 DBSCANConfig
 DeLong
+depthwise
 Diffenderfer
 DL
 DM
@@ -67,6 +72,7 @@ Efron
 eigendecomposition
 eigenproblem
 elasticnet
+et
 exchangeability
 EII
 EVI
@@ -92,6 +98,7 @@ GMM
 GMMConfig
 Gower's
 GPUs
+Graf
 Harabasz
 HardCL
 Holford
@@ -107,11 +114,14 @@ Hornik
 Hothorn
 Bioconductor
 jaccard
+JAMA
 Kemper
 KMeans
 Kruskal's
 kulczynski
 libtorch's
+loglogistic
+lossguide
 mape
 McNemar
 MDSConfig
@@ -218,6 +228,7 @@ PNAS
 PPV
 pre
 profilers
+pseudohubererror
 Psychometrika
 PTM
 PTMs
@@ -247,14 +258,19 @@ RangerHyperparameters
 Relatedly
 Resampler
 ResamplerConfig
+Rosati
 Rousseeuw
 Rprofile
 RuleFit
+Sauerbrei
+Schmoor
+Schumacher
 Scrucca
 Sesia
 SL
 SHAP
 SNE
+softprob
 Solberg
 SpectralLaplace
 SpectralLaplaceConfig
@@ -266,6 +282,7 @@ SPLS
 SPLSHyperparameters
 Shapley
 Spectrogram
+squarederror
 stagewise
 Stata
 StratBoot
@@ -289,6 +306,7 @@ Talos's
 Tunable
 TunerConfig
 Tweedie
+tweedie
 UD
 UI
 uncorrupted
@@ -313,8 +331,10 @@ VVE
 VVI
 VVV
 WASM
+weibull
 writeup
 XGBoost
+XGBoostHyperparameters
 XLSX
 Zeileis
 Zeitgeber

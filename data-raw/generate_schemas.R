@@ -161,7 +161,11 @@ for (family in names(flat_configs)) {
     # not one: its `required` states what rtemis always writes, which is the
     # record's rule rather than the config's.
     if (kind == "schema" && !(cfg[["kind"]] == "report")) {
-      assert_config_contract(schema, id)
+      assert_config_contract(
+        schema,
+        id,
+        structural = as.character(schema_publication(cfg[["cls"]])@structural)
+      )
     }
     write_JSONSchema(
       schema,

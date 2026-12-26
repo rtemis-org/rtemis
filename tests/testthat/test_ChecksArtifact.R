@@ -199,11 +199,19 @@ test_that("the traits artifact answers for every supervised algorithm", {
     vapply(traits, `[[`, character(1L), "name"),
     supervised_algorithms[["name"]]
   )
+  TRAIT_COLUMNS <- c(
+    "classification",
+    "regression",
+    "survival",
+    "handles_missing_data",
+    "handles_p_greater_than_n"
+  )
   # Three-valued, and null is not "unknown": it is the answer belonging to the
   # algorithm's base learners rather than to the algorithm. A rule tests it
   # with `=== false`, so the distinction has to survive serialization.
   for (t in traits) {
-    for (trait in c("class", "reg", "surv", "missing", "p_gt_n")) {
+    expect_true(all(TRAIT_COLUMNS %in% names(t)), info = t[["name"]])
+    for (trait in TRAIT_COLUMNS) {
       expect_true(
         is.null(t[[trait]]) || is.logical(t[[trait]]),
         info = paste(t[["name"]], trait)
@@ -226,8 +234,8 @@ test_that("every rule in the artifact has a fixture", {
   marked <- trimws(sub("^.*# rule:", "", grep("# rule:", src, value = TRUE)))
 
   # Two rules have no reachable fixture, and the reason is checked rather than
-  # asserted below: `declared_task()` reads an algorithm that performs one task
-  # only, and no algorithm in the table currently does.
+  # asserted below: they read an algorithm that performs classification alone or
+  # regression alone, and no algorithm in the table does.
   unreachable <- c(
     "OUTCOME_TYPE_MISMATCH/algorithm-classifies-only",
     "OUTCOME_TYPE_MISMATCH/algorithm-regresses-only"
@@ -239,12 +247,13 @@ test_that("every rule in the artifact has a fixture", {
 
 
 test_that("the unreachable rules are unreachable for the stated reason", {
-  # The exemption above holds only while every algorithm performs both tasks.
-  # Adding a classification-only or regression-only algorithm makes those two
-  # rules reachable, and this fails until they have fixtures.
+  # The exemption above holds only while every algorithm performs both of these
+  # tasks or neither, as a survival-only algorithm does. Adding a
+  # classification-only or regression-only algorithm makes those two rules
+  # reachable, and this fails until they have fixtures.
   one_sided <- xor(
-    as.logical(supervised_algorithms[["class"]]),
-    as.logical(supervised_algorithms[["reg"]])
+    as.logical(supervised_algorithms[["classification"]]),
+    as.logical(supervised_algorithms[["regression"]])
   )
   expect_false(
     any(one_sided, na.rm = TRUE),

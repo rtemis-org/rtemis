@@ -98,6 +98,8 @@ test_that("setup_LightRF() succeeds", {
   Ranger = RangerHyperparameters,
   SPLS = SPLSHyperparameters,
   KNN = KNNHyperparameters,
+  AFT = AFTHyperparameters,
+  XGBoost = XGBoostHyperparameters,
   MARS = MARSHyperparameters,
   MLP = MLPHyperparameters,
   BART = BARTHyperparameters,
@@ -421,6 +423,35 @@ test_that("setup_SPLS() with search values needs tuning", {
   expect_s7_class(spls_hpr, SPLSHyperparameters)
   expect_identical(spls_hpr@tuned, TUNED_STATUS_UNTUNED)
   expect_true(needs_tuning(spls_hpr))
+})
+
+# XGBoostHyperparameters ----
+test_that("setup_XGBoost() tunes nrounds unless it is forced", {
+  expect_s7_class(XGBoostHyperparameters(), XGBoostHyperparameters)
+  expect_true(needs_tuning(setup_XGBoost()))
+  forced <- setup_XGBoost(force_nrounds = 20)
+  expect_false(needs_tuning(forced))
+  expect_identical(forced[["nrounds"]], 20L)
+  expect_identical(tune_on_null_spec_names(XGBoostHyperparameters), "nrounds")
+  expect_identical(
+    role_prop_names(XGBoostHyperparameters, "state"),
+    role_prop_names(LightGBMHyperparameters, "state")
+  )
+  expect_error(setup_XGBoost(objective = "survival:cox"))
+  expect_error(setup_XGBoost(aft_loss_distribution_scale = 0))
+})
+
+# AFTHyperparameters ----
+test_that("setup_AFT() declares a tunable time distribution", {
+  expect_s7_class(AFTHyperparameters(), AFTHyperparameters)
+  expect_identical(setup_AFT()[["distribution"]], "weibull")
+  expect_false(needs_tuning(setup_AFT()))
+  expect_true(needs_tuning(setup_AFT(
+    distribution = tune_over("weibull", "lognormal")
+  )))
+  # `survreg()` fits a Gaussian to untransformed time, which admits times
+  # below 0.
+  expect_error(setup_AFT(distribution = "gaussian"))
 })
 
 # KNNHyperparameters ----

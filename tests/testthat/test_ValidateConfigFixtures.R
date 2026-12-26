@@ -196,6 +196,141 @@ test_that("a binary outcome held as 0/1 integers reads as regression", {
 })
 
 
+# %% Survival outcomes ----
+.survival_data <- function(n = 40L) {
+  set.seed(2026L)
+  data.frame(
+    x1 = rnorm(n),
+    x2 = rnorm(n),
+    days = rexp(n),
+    died = rep(c(TRUE, FALSE), length.out = n)
+  )
+}
+
+.survival_outcome <- function(time = "days", event = "died") {
+  setup_SurvivalOutcome(time = time, event = event, time_unit = "days")
+}
+
+
+test_that("a survival outcome in two columns is not a finding", {
+  # The event is boolean, which is no predictor type, so this also shows that
+  # neither column counts as a feature.
+  expect_length(
+    validate_config(
+      .config("AFT"),
+      data = .survival_data(),
+      outcome = .survival_outcome()
+    ),
+    0L
+  )
+})
+
+
+test_that("OUTCOME_MISSING: a survival outcome names two columns", {
+  # rule: OUTCOME_MISSING/not-two-survival-columns
+  for (outcome in list(
+    .survival_outcome(event = "dead"),
+    .survival_outcome(time = "day", event = "dead")
+  )) {
+    d <- .only(
+      validate_config(
+        .config("AFT"),
+        data = .survival_data(),
+        outcome = outcome
+      ),
+      "OUTCOME_MISSING"
+    )
+    expect_identical(d@severity, "error")
+    expect_identical(d@evidence[["event"]], outcome@event)
+  }
+})
+
+
+test_that("OUTCOME_TYPE_MISMATCH: a time column that holds no numbers", {
+  # rule: OUTCOME_TYPE_MISMATCH/survival-time
+  dat <- .survival_data()
+  dat[["days"]] <- as.character(dat[["days"]])
+  d <- .only(
+    validate_config(.config("AFT"), data = dat, outcome = .survival_outcome()),
+    "OUTCOME_TYPE_MISMATCH"
+  )
+  expect_identical(d@evidence[["outcome"]], "days")
+  # The default `character2factor` reads the column as categorical.
+  expect_identical(d@evidence[["outcome_dtype"]], "categorical")
+})
+
+
+test_that("OUTCOME_TYPE_MISMATCH: an event column that is no indicator", {
+  # rule: OUTCOME_TYPE_MISMATCH/survival-event
+  events <- list(rep(0:3, 10L), rep(c("yes", "no"), 20L))
+  for (event in events) {
+    dat <- .survival_data()
+    dat[["died"]] <- event
+    d <- .only(
+      validate_config(
+        .config("AFT"),
+        data = dat,
+        outcome = .survival_outcome()
+      ),
+      "OUTCOME_TYPE_MISMATCH"
+    )
+    expect_identical(d@evidence[["outcome"]], "died")
+  }
+})
+
+
+test_that("OUTCOME_TYPE_MISMATCH: an algorithm without survival", {
+  # rule: OUTCOME_TYPE_MISMATCH/algorithm-lacks-survival
+  d <- .only(
+    validate_config(
+      .config("LightRF"),
+      data = .survival_data(),
+      outcome = .survival_outcome()
+    ),
+    "OUTCOME_TYPE_MISMATCH"
+  )
+  expect_identical(d@evidence[["algorithm"]], "LightRF")
+})
+
+
+test_that("OUTCOME_TYPE_MISMATCH: an algorithm for survival alone", {
+  # rule: OUTCOME_TYPE_MISMATCH/algorithm-needs-survival
+  d <- .only(
+    validate_config(.config("AFT"), data = .balanced_data()),
+    "OUTCOME_TYPE_MISMATCH"
+  )
+  expect_identical(d@severity, "error")
+  expect_identical(d@evidence[["algorithm"]], "AFT")
+})
+
+
+test_that("RESAMPLE_N_ROWS: leaving out one case of a survival outcome", {
+  # rule: RESAMPLE_N_ROWS/survival-leave-one-out
+  d <- .only(
+    validate_config(
+      .config("AFT", outer_resampling_config = list(type = "LOOCV")),
+      data = .survival_data(),
+      outcome = .survival_outcome()
+    ),
+    "RESAMPLE_N_ROWS"
+  )
+  expect_identical(d@severity, "error")
+})
+
+
+test_that("MISSING_INCOMPATIBLE: a survival outcome with gaps", {
+  # rule: MISSING_INCOMPATIBLE/survival-outcome-has-gaps
+  dat <- .survival_data()
+  dat[["days"]][[3L]] <- NA
+  dat[["died"]][5:6] <- NA
+  d <- .only(
+    validate_config(.config("AFT"), data = dat, outcome = .survival_outcome()),
+    "MISSING_INCOMPATIBLE"
+  )
+  expect_identical(d@evidence[["n_missing"]], 3L)
+})
+
+
 # %% RESAMPLE_MIN_CLASS ----
 test_that("RESAMPLE_MIN_CLASS: the rarer class cannot fill every fold", {
   # rule: RESAMPLE_MIN_CLASS/fewer-cases-than-resamples

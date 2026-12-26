@@ -241,7 +241,7 @@ profile_level_counts <- function(profile, column) {
 #' @param config Resolved rtemis config object.
 #' @param data tabular data: The dataset the config would run on. Profiled
 #'   here; only `check_missing_incompatible()` reads the rows themselves.
-#' @param outcome Optional Character: Name of the outcome column.
+#' @param outcome Optional Character or `SurvivalOutcomeConfig`: The outcome.
 #' @param step Optional Integer [1, Inf): Position in the plan.
 #'
 #' @return List of `Diagnostic` objects, in the order the checks were made.
@@ -251,7 +251,10 @@ profile_level_counts <- function(profile, column) {
 #' @noRd
 validate_data <- function(config, data, outcome = NULL, step = NULL) {
   parts <- config_parts(config)
-  dat <- as.data.table(data)
+  # A combined survival column is checked in its portable form, two columns, so
+  # one set of rules covers data in memory and in a file.
+  outcome <- portable_outcome(data, outcome, parts[["supervised"]])
+  dat <- as.data.table(split_survival_columns(data))
   # Duplicates are the one whole-table scan and no check reads them, so the
   # profile a validation makes is the cheap one.
   profile <- data_profile(dat, n_duplicates = FALSE)
@@ -264,11 +267,15 @@ validate_data <- function(config, data, outcome = NULL, step = NULL) {
     return(list(set_step(resolution[["diagnostic"]], step)))
   }
   outcome_name <- resolution[["name"]]
+  survival <- resolution[["survival"]]
   # What the run will train on, which is not the same as what the table holds.
   # A config that names its predictors excludes the rest, so a finding about a
   # column it excluded would describe the dataset, not the run.
   columns <- profile_columns(profile)
-  feature_names <- setdiff(columns[["name"]], outcome_name)
+  feature_names <- setdiff(
+    columns[["name"]],
+    c(outcome_name, if (!is.null(survival)) c(survival@time, survival@event))
+  )
   if (!is.null(parts[["features"]])) {
     feature_names <- intersect(feature_names, parts[["features"]])
   } else if (isTRUE(parts[["numeric_features_only"]])) {
@@ -284,6 +291,7 @@ validate_data <- function(config, data, outcome = NULL, step = NULL) {
 
   out <- c(
     check_outcome_type(profile, outcome_name, parts),
+    check_survival_columns(profile, survival, parts),
     unlist(
       lapply(
         names(parts[["resamplers"]]),
@@ -297,7 +305,8 @@ validate_data <- function(config, data, outcome = NULL, step = NULL) {
               pointer,
               parts
             ),
-            check_resample_n_rows(resampler, profile@n_rows, pointer)
+            check_resample_n_rows(resampler, profile@n_rows, pointer),
+            check_survival_loocv(resampler, survival, pointer)
           )
         }
       ),
@@ -306,11 +315,46 @@ validate_data <- function(config, data, outcome = NULL, step = NULL) {
     check_feature_constant(profile, feature_names, parts),
     check_feature_type(profile, feature_names, parts),
     check_dim_p_gt_n(profile, feature_names, parts),
+    check_survival_missing(profile, survival),
     check_missing_incompatible(profile, dat, feature_names, outcome_name, parts)
   )
   out <- Filter(Negate(is.null), out)
   lapply(out, set_step, step = step)
 } # /rtemis::validate_data
+
+
+# %% portable_outcome ----
+#' Name the outcome as a config names it
+#'
+#' @param data tabular data: The dataset as supplied.
+#' @param outcome Optional Character or `SurvivalOutcomeConfig`: The outcome.
+#' @param supervised Logical: Whether the config designates an outcome.
+#'
+#' @return `outcome`, or a `SurvivalOutcomeConfig` naming the columns
+#'   `split_survival_columns()` makes where the outcome is a combined survival
+#'   column of `data`.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+portable_outcome <- function(data, outcome, supervised) {
+  if (S7_inherits(outcome, SurvivalOutcomeConfig)) {
+    return(outcome)
+  }
+  column <- outcome %||% if (supervised) names(data)[[NCOL(data)]]
+  if (
+    length(column) != 1L ||
+      !column %in% names(data) ||
+      !is_survival_outcome(data[[column]])
+  ) {
+    return(outcome)
+  }
+  SurvivalOutcomeConfig(
+    time = paste0(column, ".time"),
+    event = paste0(column, ".event"),
+    time_unit = survival_time_unit(data[[column]])
+  )
+} # /rtemis::portable_outcome
 
 
 # %% set_step ----
@@ -350,10 +394,11 @@ set_step <- function(x, step) {
 #' skipped.
 #'
 #' @param profile `DataProfile` object for the dataset.
-#' @param outcome Optional Character: Name of the outcome column.
+#' @param outcome Optional Character or `SurvivalOutcomeConfig`: The outcome.
 #' @param supervised Logical: Whether the config designates an outcome.
 #'
-#' @return Named list with `name` (Character or NULL) and `diagnostic`
+#' @return Named list with `name` (Character or NULL), `survival`
+#'   (`SurvivalOutcomeConfig` or NULL), and `diagnostic`
 #'   (`Diagnostic` or NULL). A non-NULL `diagnostic` means the outcome could not
 #'   be resolved and the pass should end.
 #'
@@ -362,6 +407,33 @@ set_step <- function(x, step) {
 #' @noRd
 resolve_outcome <- function(profile, outcome, supervised) {
   nms <- profile_columns(profile)[["name"]]
+  if (S7_inherits(outcome, SurvivalOutcomeConfig)) {
+    if (sum(nms %in% c(outcome@time, outcome@event)) == 2L) {
+      return(list(name = NULL, survival = outcome, diagnostic = NULL))
+    }
+    return(list(
+      name = NULL,
+      diagnostic = new_diagnostic(
+        code = "OUTCOME_MISSING",
+        severity = "error",
+        message = paste0(
+          "A survival outcome must name two columns of the data, its time and ",
+          "its event; the config names '",
+          outcome@time,
+          "' and '",
+          outcome@event,
+          "'. Columns are: ",
+          paste0("'", nms, "'", collapse = ", "),
+          "."
+        ),
+        evidence = list(
+          time = outcome@time,
+          event = outcome@event,
+          columns = nms
+        )
+      )
+    ))
+  }
   if (is.null(outcome)) {
     return(list(
       name = if (supervised && length(nms) >= 2L) nms[[length(nms)]] else NULL,
@@ -398,6 +470,9 @@ resolve_outcome <- function(profile, outcome, supervised) {
 # the same set as `inherits(x, c("integer", "numeric", "factor"))`; this is that
 # set in the profile's vocabulary, and the two must change together.
 SUPERVISED_OUTCOME_DTYPES <- c("integer", "number", "categorical")
+
+# Profile dtypes `survival_outcome()` accepts as an event indicator.
+SURVIVAL_EVENT_DTYPES <- c("boolean", "integer", "number")
 
 # Profile dtypes `check_numeric_or_factor()` accepts as a predictor. The same
 # set as the outcome dtypes (numeric or factor), declared separately because
@@ -450,38 +525,235 @@ check_outcome_type <- function(profile, outcome_name, parts) {
     )))
   }
   data_task <- if (observed == "categorical") "Classification" else "Regression"
+  survival_only <- check_survival_only(outcome_name, observed, parts)
   declared <- declared_task(parts)
   if (is.null(declared) || identical(declared, data_task)) {
+    return(survival_only)
+  }
+  c(
+    survival_only,
+    list(new_diagnostic(
+      code = "OUTCOME_TYPE_MISMATCH",
+      # A warning: `train()` ignores `positive_class` on a numeric outcome and
+      # completes. A recipe reused across a classification and a regression
+      # dataset reaches this case. The task follows the outcome, which can differ
+      # from the task the config states.
+      severity = "warning",
+      message = paste0(
+        "Config declares ",
+        tolower(declared),
+        " (",
+        declared_task_reason(parts),
+        ") but outcome '",
+        outcome_name,
+        "' holds ",
+        observed,
+        " values, which rtemis reads as ",
+        tolower(data_task),
+        "."
+      ),
+      evidence = list(
+        outcome = outcome_name,
+        outcome_dtype = observed,
+        declared_task = declared,
+        data_task = data_task
+      )
+    ))
+  )
+} # /rtemis::check_outcome_type
+
+
+# %% check_survival_only ----
+#' Does an algorithm that fits only survival have another kind of outcome?
+#'
+#' An error: `train()` refuses the run.
+#'
+#' @param outcome_name Character: The outcome column.
+#' @param observed Character: Its effective dtype.
+#' @param parts Named list from `config_parts()`.
+#'
+#' @return List of `Diagnostic` objects, possibly empty.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+check_survival_only <- function(outcome_name, observed, parts) {
+  algorithm <- config_algorithm(parts)
+  if (
+    is.null(algorithm) ||
+      !isTRUE(algorithm_trait(algorithm, "survival")) ||
+      !isFALSE(algorithm_trait(algorithm, "classification")) ||
+      !isFALSE(algorithm_trait(algorithm, "regression"))
+  ) {
     return(list())
   }
   list(new_diagnostic(
     code = "OUTCOME_TYPE_MISMATCH",
-    # A warning: `train()` ignores `positive_class` on a numeric outcome and
-    # completes. A recipe reused across a classification and a regression
-    # dataset reaches this case. The task follows the outcome, which can differ
-    # from the task the config states.
-    severity = "warning",
+    severity = "error",
     message = paste0(
-      "Config declares ",
-      tolower(declared),
-      " (",
-      declared_task_reason(parts),
-      ") but outcome '",
+      "Algorithm ",
+      algorithm,
+      " needs a survival outcome, but outcome '",
       outcome_name,
-      "' holds ",
+      "' is one column of ",
       observed,
-      " values, which rtemis reads as ",
-      tolower(data_task),
-      "."
+      " values. Name the time and event columns in `outcome`."
     ),
     evidence = list(
       outcome = outcome_name,
       outcome_dtype = observed,
-      declared_task = declared,
-      data_task = data_task
+      algorithm = algorithm
     )
   ))
-} # /rtemis::check_outcome_type
+} # /rtemis::check_survival_only
+
+
+# %% check_survival_columns ----
+#' Can the time and event columns make a survival outcome for this algorithm?
+#'
+#' @param profile `DataProfile` object for the dataset.
+#' @param survival `SurvivalOutcomeConfig` or NULL: The outcome's columns.
+#' @param parts Named list from `config_parts()`.
+#'
+#' @return List of `Diagnostic` objects, possibly empty.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+check_survival_columns <- function(profile, survival, parts) {
+  if (is.null(survival)) {
+    return(list())
+  }
+  out <- list()
+  mismatch <- function(message, evidence) {
+    out[[length(out) + 1L]] <<- new_diagnostic(
+      code = "OUTCOME_TYPE_MISMATCH",
+      severity = "error",
+      message = message,
+      evidence = evidence
+    )
+  }
+  time_dtype <- effective_dtype(profile, survival@time, parts)
+  if (!time_dtype %in% NUMERIC_DTYPES) {
+    mismatch(
+      paste0(
+        "Time column '",
+        survival@time,
+        "' holds ",
+        time_dtype,
+        " values; it must hold numbers greater than 0."
+      ),
+      list(outcome = survival@time, outcome_dtype = time_dtype)
+    )
+  }
+  event_dtype <- effective_dtype(profile, survival@event, parts)
+  event_n <- profile_field(profile, survival@event, "n_distinct")
+  if (!event_dtype %in% SURVIVAL_EVENT_DTYPES || event_n > 2L) {
+    mismatch(
+      paste0(
+        "Event column '",
+        survival@event,
+        "' holds ",
+        event_n,
+        " distinct ",
+        event_dtype,
+        " values; it must hold true or 1 for an event and false or 0 for a ",
+        "censored case."
+      ),
+      list(
+        outcome = survival@event,
+        outcome_dtype = event_dtype,
+        n_distinct = event_n
+      )
+    )
+  }
+  algorithm <- config_algorithm(parts)
+  if (!is.null(algorithm) && isFALSE(algorithm_trait(algorithm, "survival"))) {
+    mismatch(
+      paste0("Algorithm ", algorithm, " does not support a survival outcome."),
+      list(algorithm = algorithm)
+    )
+  }
+  out
+} # /rtemis::check_survival_columns
+
+
+# %% check_survival_loocv ----
+#' Does a survival run leave out one case at a time?
+#'
+#' An error: a test set of one case has no pair to rank, and `train()` refuses
+#' the run.
+#'
+#' @param resampler `ResamplerConfig` object.
+#' @param survival `SurvivalOutcomeConfig` or NULL: The outcome's columns.
+#' @param pointer Character: JSON Pointer of the property holding `resampler`.
+#'
+#' @return List of `Diagnostic` objects, possibly empty.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+check_survival_loocv <- function(resampler, survival, pointer) {
+  if (is.null(survival) || resampler@type != "LOOCV") {
+    return(list())
+  }
+  list(new_diagnostic(
+    code = "RESAMPLE_N_ROWS",
+    severity = "error",
+    message = paste0(
+      "The LOOCV resampler at `",
+      pointer,
+      "` tests on one case at a time; the metrics of a survival model need ",
+      "more than one case in each test set."
+    ),
+    evidence = list(resampler = pointer, type = "LOOCV")
+  ))
+} # /rtemis::check_survival_loocv
+
+
+# %% check_survival_missing ----
+#' Does a survival outcome have missing times or events?
+#'
+#' @param profile `DataProfile` object for the dataset.
+#' @param survival `SurvivalOutcomeConfig` or NULL: The outcome's columns.
+#'
+#' @return List of `Diagnostic` objects, possibly empty.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+check_survival_missing <- function(profile, survival) {
+  if (is.null(survival)) {
+    return(list())
+  }
+  n_missing <- profile_field(profile, survival@time, "n_missing") +
+    profile_field(profile, survival@event, "n_missing")
+  if (n_missing == 0L) {
+    return(list())
+  }
+  list(new_diagnostic(
+    code = "MISSING_INCOMPATIBLE",
+    severity = "error",
+    message = paste0(
+      "Outcome columns '",
+      survival@time,
+      "' and '",
+      survival@event,
+      "' have ",
+      n_missing,
+      " missing ",
+      ngettext(n_missing, "value", "values"),
+      ". Preprocessing transforms features, so no setting removes them: drop ",
+      "those rows before training."
+    ),
+    evidence = list(
+      time = survival@time,
+      event = survival@event,
+      n_missing = n_missing,
+      n_rows = profile@n_rows
+    )
+  ))
+} # /rtemis::check_survival_missing
 
 
 # %% declared_task ----

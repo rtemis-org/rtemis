@@ -238,3 +238,91 @@ testthat::test_that("a fitted model's hyperparameter records validate, run state
     expect_false(isTRUE(validator(as_json(doc))))
   }
 })
+
+
+testthat::test_that("the tuning block of every task validates against its schema", {
+  testthat::skip_if_not_installed("rpart")
+  validator <- jsonvalidate::json_validator(
+    jsonlite::toJSON(
+      rtemis:::tuning_schema(),
+      auto_unbox = TRUE,
+      null = "null"
+    ),
+    engine = "ajv"
+  )
+  binary <- droplevels(iris[51:150, ])
+  survival <- survival::lung
+  survival <- set_survival_outcome(
+    survival[, c("age", "sex", "time", "status")] |>
+      transform(status = status == 2),
+    "time",
+    "status"
+  )
+  for (x in list(mtcars, binary, survival)) {
+    model <- train(
+      x,
+      hyperparameters = setup_CART(maxdepth = tune_over(1L, 3L)),
+      tuner_config = setup_GridSearch(setup_KFold(2L, seed = 1L)),
+      execution_config = setup_SerialExecution(),
+      verbosity = 0L
+    )
+    tuning <- record(model)[["folds"]][[1L]][["tuning"]]
+    as_json <- function(value) {
+      jsonlite::toJSON(value, auto_unbox = TRUE, null = "null", digits = NA)
+    }
+    valid <- validator(as_json(tuning), verbose = TRUE)
+    expect_true(isTRUE(valid), info = model@type)
+    tuning[["validation"]][["other"]] <- 1
+    expect_false(isTRUE(validator(as_json(tuning))), info = model@type)
+  }
+})
+
+
+# %% Column roles ----
+testthat::test_that("a written record names the columns its config names", {
+  dir <- withr::local_tempdir()
+  x <- cbind(w = rep(c(1, 2), 16L), mtcars)
+  rownames(x) <- NULL
+  csv <- file.path(dir, "training.csv")
+  data.table::fwrite(x, csv)
+  roles <- list(
+    outcome = "mpg",
+    features = c("wt", "hp", "disp"),
+    weights = "w",
+    hyperparameters = setup_CART(),
+    execution_config = setup_SerialExecution(),
+    outdir = dir,
+    verbosity = 0L
+  )
+  configs <- list(
+    do.call(setup_SuperConfig, c(dat_training_path = csv, roles)),
+    do.call(setup_SuperConfigLive, c(list(dat_training = x), roles))
+  )
+  for (config in configs) {
+    model <- train(config)
+    written <- jsonlite::fromJSON(file.path(dir, "train_CART.record.json"))
+    for (nm in c("outcome", "features", "weights")) {
+      expect_identical(written[[nm]], roles[[nm]], info = nm)
+      expect_identical(written[["origin"]][[nm]], "user", info = nm)
+      expect_identical(prop(model@config, nm), roles[[nm]], info = nm)
+    }
+    unlink(file.path(dir, "train_CART.record.json"))
+  }
+  # Data passed directly has no named columns.
+  direct <- train(
+    x,
+    hyperparameters = setup_CART(),
+    execution_config = setup_SerialExecution(),
+    verbosity = 0L
+  )
+  expect_null(record(direct)[["outcome"]])
+  testthat::expect_error(
+    train(
+      x,
+      hyperparameters = setup_CART(),
+      column_roles = list(outcome = "other"),
+      verbosity = 0L
+    ),
+    "column_roles"
+  )
+})

@@ -4,11 +4,10 @@
 
 #' Plot Stored Metrics Across Model Resamples
 #'
-#' S7 generic for `SupervisedRes` results, including
-#' regression and classification. Uses recorded per-resample metrics in
+#' S7 generic for `SupervisedRes` results. Uses recorded per-resample metrics in
 #' `resample_ids` order; list names do not change that producer contract.
-#' The default metric is `balanced_accuracy` for classification and `rsq` for
-#' regression. Classification selects overall metrics, not per-class scores.
+#' The default metric is `balanced_accuracy` for classification, `rsq` for
+#' regression, and `concordance` for survival. Classification selects overall metrics, not per-class scores.
 #'
 #' All available training and test reports are selected by default. An
 #' explicitly requested unavailable report is an error. Missing metric values
@@ -61,7 +60,13 @@ extract_metric_plot_data <- function(x, what = "all", metric = NULL) {
     what <- c("training", "test")
   }
   classification <- identical(x@type, "Classification")
-  metric <- metric %||% if (classification) "balanced_accuracy" else "rsq"
+  metric <- metric %||%
+    switch(
+      x@type,
+      Classification = "balanced_accuracy",
+      Survival = "concordance",
+      "rsq"
+    )
   check_character_scalar(metric)
   ids <- x@resample_ids
   if (!length(ids) || anyNA(ids) || any(!nzchar(ids)) || anyDuplicated(ids)) {

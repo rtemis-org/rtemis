@@ -10,7 +10,9 @@ conformal(x, newdata, calibration = NULL, config = NULL, verbosity = 1L, ...)
 \item{x}{\code{Supervised} or \code{SupervisedRes} object.}
 
 \item{newdata}{tabular data: Cases to bound. Predictors only, in training
-order, as \code{\link[stats:predict]{stats::predict()}} requires.}
+order, as \code{\link[stats:predict]{stats::predict()}} requires. For an algorithm that takes no missing
+values in training, a missing predictor that the model's \code{preprocessor}
+leaves is an error.}
 
 \item{calibration}{Optional tabular data: Calibration cases, predictors and
 outcome, in the shape \code{train()} was given. NULL uses the model's stored test

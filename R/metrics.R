@@ -535,3 +535,180 @@ regression_metrics <- function(
     sample = sample
   )
 } # /rtemis::regression_metrics
+
+
+# survival_metrics() ----
+#' Survival Metrics
+#'
+#' Harrell's concordance index and the integrated Brier score of a survival
+#' prediction.
+#'
+#' @details
+#' **Concordance** is the share of comparable pairs of cases in which the case
+#' with the higher risk score has the earlier event. A pair is comparable when
+#' the case with the shorter time had the event. 0.5 is the value of a score
+#' unrelated to the outcome, and 1 a perfect ordering. Two equal risk scores, as
+#' within a leaf of a tree, count one half.
+#'
+#' **Integrated Brier score** is the mean squared difference between the
+#' predicted survival and the observed status, averaged over time from 0 to the
+#' last time of the prediction. Before the first of the prediction's times, the
+#' score counts as 0: no event of the training set precedes the default times,
+#' and a step curve is 1 there. Lower is better. It assesses calibration and
+#' discrimination together. A case censored at or before a time has an unknown
+#' status at that time, and each remaining case is weighted by the inverse
+#' probability of being uncensored (Graf et al., 1999). `true_training` supplies
+#' the cases that probability is estimated from.
+#'
+#' @param true [survival_outcome] vector: Observed outcomes.
+#' @param predicted `SurvivalPrediction` object, as returned by `predict()` for
+#' a survival model: Prediction for the same cases.
+#' @param true_training [survival_outcome] vector: Observed outcomes of the
+#' cases the model was trained on.
+#' @param sample Optional Character \{"Training", "Validation", "Test"\}: Sample
+#' the metrics describe.
+#'
+#' @return `SurvivalMetrics` object.
+#'
+#' @references
+#' Graf E, Schmoor C, Sauerbrei W, Schumacher M (1999). Assessment and
+#' comparison of prognostic classification schemes for survival data.
+#' *Statistics in Medicine* 18, 2529-2545.
+#'
+#' Harrell FE, Califf RM, Pryor DB, Lee KL, Rosati RA (1982). Evaluating the
+#' yield of medical tests. *JAMA* 247, 2543-2546.
+#'
+#' @author EDG
+#' @export
+#' @examples
+#' dat <- set_survival_outcome(
+#'   survival::lung[, c("time", "status", "age", "sex", "ph.ecog")] |>
+#'     na.omit() |>
+#'     transform(status = status == 2),
+#'   time = "time",
+#'   event = "status",
+#'   time_unit = "days"
+#' )
+#' mod <- train(dat, hyperparameters = setup_CART(), verbosity = 0L)
+#' survival_metrics(
+#'   outcome(dat),
+#'   predict(mod, features(dat)),
+#'   true_training = outcome(dat)
+#' )
+survival_metrics <- function(true, predicted, true_training, sample = NULL) {
+  for (nm in c("true", "true_training")) {
+    value <- get(nm)
+    if (!is_survival_outcome(value) && !S7_inherits(value, SurvivalOutcome)) {
+      rtemis.core::abort(
+        "`",
+        nm,
+        "` must be a survival outcome, not ",
+        class(value)[[1L]],
+        ".\nBuild it with `survival_outcome(time, event)`.",
+        class = c("rtemis_type_error", "rtemis_input_error")
+      )
+    }
+  }
+  check_is_S7(predicted, SurvivalPrediction)
+  check_same_time_unit(true, true_training, "`true`", "`true_training`")
+  if (!identical(survival_time_unit(true), predicted@time_unit)) {
+    rtemis.core::abort(
+      "`true` and `predicted` must have the same time unit: `true` has ",
+      survival_time_unit(true) %||% "none",
+      ", `predicted` has ",
+      predicted@time_unit %||% "none",
+      ".",
+      class = c("rtemis_value_error", "rtemis_data_error")
+    )
+  }
+  time <- survival_time(true)
+  event <- survival_event(true)
+  if (length(time) != length(predicted)) {
+    rtemis.core::abort(
+      "`true` and `predicted` must have the same cases; received ",
+      length(time),
+      " outcomes and ",
+      length(predicted),
+      " predictions.",
+      class = c("rtemis_length_error", "rtemis_input_error")
+    )
+  }
+  if (anyNA(time) || anyNA(survival_time(true_training))) {
+    rtemis.core::abort(
+      "`true` and `true_training` must have no missing values.",
+      class = c("rtemis_missing_data", "rtemis_input_error")
+    )
+  }
+
+  # Concordance ----
+  # `reverse`: a higher score means a shorter time.
+  concordance <- survival::concordancefit(
+    survival::Surv(time, event),
+    predicted@risk_score,
+    reverse = TRUE,
+    std.err = FALSE
+  )[["concordance"]]
+
+  # Integrated Brier score ----
+  uncensored <- censoring_survival(true_training)
+  # Past the last time with a positive probability of being uncensored no
+  # weight exists.
+  defined <- uncensored(predicted@times) > 0
+  times <- predicted@times[defined]
+  SurvivalMetrics(
+    concordance = if (is.finite(concordance %||% NA_real_)) {
+      unname(concordance)
+    } else {
+      NA_real_
+    },
+    integrated_brier_score = integrated_brier_score(
+      time,
+      event,
+      predicted@survival[, defined, drop = FALSE],
+      times,
+      uncensored
+    ),
+    horizon = if (length(times)) max(times),
+    time_unit = predicted@time_unit,
+    sample = sample
+  )
+} # /rtemis::survival_metrics
+
+
+# integrated_brier_score() ----
+#' Integrated Brier score with inverse probability of censoring weights
+#'
+#' The Brier score counts as 0 before the first of `times`, where a step curve is
+#' 1 and a parametric curve is close to 1. From there to the last time it is integrated
+#' by the trapezoidal rule, and the integral is divided by the last time.
+#'
+#' @param time Numeric: Observed times.
+#' @param event Numeric \{0, 1\}: Observed events.
+#' @param survival Numeric matrix: Predicted survival, one column per time.
+#' @param times Numeric: Increasing times.
+#' @param uncensored Function: `censoring_survival()` output.
+#'
+#' @return Numeric scalar; `NA` for fewer than two times.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+integrated_brier_score <- function(time, event, survival, times, uncensored) {
+  if (length(times) < 2L) {
+    return(NA_real_)
+  }
+  had_event <- outer(time, times, "<=") & event == 1
+  event_free <- outer(time, times, ">")
+  weight_event <- ifelse(event == 1, 1 / uncensored(time, before = TRUE), 0)
+  # Finite only where used: an event after the last time can have probability 0.
+  weight_event[!is.finite(weight_event)] <- 0
+  weight_free <- 1 / uncensored(times)
+  brier <- colMeans(
+    had_event *
+      survival^2 *
+      weight_event +
+      t(t(event_free * (1 - survival)^2) * weight_free)
+  )
+  sum(diff(times) * (brier[-1L] + brier[-length(brier)]) / 2) /
+    times[[length(times)]]
+} # /rtemis::integrated_brier_score

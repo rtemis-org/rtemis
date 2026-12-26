@@ -5014,6 +5014,10 @@ tuning_schema <- function() {
         rows(
           classification_overall_columns(),
           CLASSIFICATION_OVERALL_REQUIRED
+        ),
+        rows(
+          survival_metric_columns(),
+          names(survival_metric_columns())
         )
       )
     )
@@ -5335,6 +5339,11 @@ S7_to_JSONSchema <- function(
       props
     ))
     required <- setdiff(names(properties), c("$schema", constants))
+  } else {
+    publication <- schema_publication(x)
+    if (!is.null(publication)) {
+      required <- c(required, publication@structural)
+    }
   }
   if (record) {
     # A nested config carries its own `origin`, so it is not covered here.

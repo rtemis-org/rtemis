@@ -20,7 +20,9 @@ data.table with one row per case of each selected sample and the
 columns \code{sample}; \code{resample}, the outer resample identifier, for a
 \code{SupervisedRes} model; \code{true}; \code{predicted}; and, for a classifier, one
 \verb{prob_<class>} column per stored probability column: the positive class of
-a binary classifier, every class of a multiclass one.
+a binary classifier, every class of a multiclass one. A survival model has
+\code{time}, \code{event}, \code{risk_score}, and \code{median_time} in place of \code{true} and
+\code{predicted}.
 }
 \description{
 The true and predicted values stored on a fitted supervised model, with the

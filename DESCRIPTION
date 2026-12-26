@@ -36,6 +36,7 @@ Imports:
     rtemis.draw (>= 0.6.0),
     stats,
     S7,
+    survival,
     utils
 Suggests:
     arrow,
@@ -52,7 +53,7 @@ Suggests:
     flexclust,
     fpc,
     future.mirai,
-    glmnet,
+    glmnet (>= 5.0),
     grid,
     gsubfn,
     hal9001,
@@ -89,7 +90,6 @@ Suggests:
     shapr,
     spls,
     stochtree,
-    survival,
     tabnet,
     testthat (>= 3.0.0),
     tibble,
@@ -99,7 +99,8 @@ Suggests:
     vegan,
     visNetwork,
     vroom,
-    withr
+    withr,
+    xgboost (>= 3.1.0)
 Encoding: UTF-8
 Language: en-US
 Config/testthat/edition: 3

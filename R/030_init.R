@@ -11,6 +11,7 @@ class_matrix <- new_S3_class("matrix")
 class_POSIXct <- new_S3_class("POSIXct")
 class_data.table <- new_S3_class("data.table")
 class_lgb.Booster <- new_S3_class("lgb.Booster")
+class_xgb.Booster <- new_S3_class("xgb.Booster")
 # All internal methods support data.frame, data.table, and tbl_df.
 class_tabular <- new_union(class_data.frame, class_data.table)
 # Supervised learning model classes
@@ -20,6 +21,7 @@ class_glmnet <- new_S3_class("glmnet")
 class_cv.glmnet <- new_S3_class("cv.glmnet")
 class_stepfun <- new_S3_class("stepfun") # Isotonic regression
 class_rpart <- new_S3_class("rpart")
+class_survreg <- new_S3_class("survreg")
 class_ranger <- new_S3_class("ranger")
 class_svm <- new_S3_class("svm")
 class_tabnet_fit <- new_S3_class("tabnet_fit")
@@ -293,6 +295,39 @@ predict_super <- new_generic(
 ) # /rtemis::predict_super
 
 
+# %% survival_super ----
+#' Predict from a survival model (internal)
+#'
+#' Internal S7 generic that dispatches algorithm-specific survival prediction
+#' based on model class. Called through `predict_survival()`.
+#'
+#' @param model Fitted model object.
+#' @param newdata tabular data: New data for prediction.
+#' @param times Numeric: Increasing times to predict survival at.
+#' @param execution_config Optional `ExecutionConfig`: As for `predict_super()`.
+#' @param verbosity Integer: Verbosity level.
+#'
+#' @return `SurvivalPrediction` object. Its time unit is set by the caller.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+survival_super <- new_generic(
+  "survival_super",
+  "model",
+  function(
+    model,
+    newdata,
+    times,
+    execution_config = NULL,
+    verbosity = 0L
+  ) {
+    force_supplied()
+    S7_dispatch()
+  }
+) # /rtemis::survival_super
+
+
 # %% varimp_super ----
 #' Get variable importance (internal)
 #'
@@ -523,7 +558,9 @@ explain_super <- new_generic(
 #'
 #' @param x `Supervised` or `SupervisedRes` object.
 #' @param newdata tabular data: Cases to explain. Predictors only, in training
-#' order, as [stats::predict()] requires.
+#' order, as [stats::predict()] requires. For an algorithm that takes no missing
+#' values in training, a missing predictor that the model's `preprocessor`
+#' leaves is an error.
 #' @param background Optional tabular data: Cases the contributions are measured
 #' against, in the same shape as `newdata`. Required by every estimator that
 #' needs `E[x]` or a reference set, which is most of them; those abort with a
@@ -622,7 +659,9 @@ explain <- new_generic(
 #'
 #' @param x `Supervised` or `SupervisedRes` object.
 #' @param newdata tabular data: Cases to bound. Predictors only, in training
-#' order, as [stats::predict()] requires.
+#' order, as [stats::predict()] requires. For an algorithm that takes no missing
+#' values in training, a missing predictor that the model's `preprocessor`
+#' leaves is an error.
 #' @param calibration Optional tabular data: Calibration cases, predictors and
 #' outcome, in the shape `train()` was given. NULL uses the model's stored test
 #' split where it has one.
@@ -965,7 +1004,9 @@ get_metrics <- new_generic(
 #'   columns `sample`; `resample`, the outer resample identifier, for a
 #'   `SupervisedRes` model; `true`; `predicted`; and, for a classifier, one
 #'   `prob_<class>` column per stored probability column: the positive class of
-#'   a binary classifier, every class of a multiclass one.
+#'   a binary classifier, every class of a multiclass one. A survival model has
+#'   `time`, `event`, `risk_score`, and `median_time` in place of `true` and
+#'   `predicted`.
 #'
 #' @author EDG
 #' @export

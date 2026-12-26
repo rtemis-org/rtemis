@@ -76,6 +76,40 @@ rows <- lapply(seq_along(cases), function(i) {
     }
   )
 })
+# Column roles of a config, whose schema refers to other schemas.
+schemas[["SuperConfigPaths"]] <- S7_to_JSONSchema(
+  SuperConfigPaths,
+  base = family_base(SuperConfigPaths),
+  id = "https://example.org/SuperConfigPaths/schema.json"
+)
+validate_roles <- jsonvalidate::json_validator(
+  jsonlite::toJSON(
+    oracle[["config_role_schema"]](schemas[["SuperConfigPaths"]]),
+    auto_unbox = TRUE,
+    null = "null"
+  ),
+  engine = "ajv"
+)
+roles <- oracle[["config_role_cases"]]()
+rows <- c(
+  rows,
+  lapply(seq_along(roles), function(i) {
+    document <- roles[[i]][["document"]]
+    if (!is.null(document[["features"]])) {
+      document[["features"]] <- as.list(document[["features"]])
+    }
+    wire <- jsonlite::toJSON(document, auto_unbox = TRUE, null = "null")
+    list(
+      id = length(rows) + i,
+      class = "SuperConfigPaths",
+      document = document,
+      expected = !any(roles[[i]][["violated"]]),
+      schema_valid = isTRUE(validate_roles(wire)),
+      oracle_error = NULL,
+      oracle = "role-truth-table"
+    )
+  })
+)
 document <- list(
   schemas = lapply(schemas, function(s) s[["x-rtemis"]][["validation"]]),
   cases = rows
@@ -89,4 +123,4 @@ jsonlite::write_json(
   digits = NA,
   pretty = TRUE
 )
-cat(length(rows), "native-oracle cases exported for the foreign runtime\n")
+cat(length(rows), "rule cases exported for the foreign runtime\n")

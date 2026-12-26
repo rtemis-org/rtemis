@@ -47,7 +47,8 @@
 #'   by construction, so the schema check is skipped for it.
 #' @param data Optional tabular data: The dataset the config would run on. NULL
 #'   checks the schema only.
-#' @param outcome Optional Character: Name of the outcome column in `data`.
+#' @param outcome Optional Character or `SurvivalOutcomeConfig`: Name of the
+#'   outcome column in `data`, or the output of [setup_SurvivalOutcome].
 #'   NULL takes rtemis's convention, the last column -- but only for a config
 #'   that designates an outcome at all; a decomposition or clustering config has
 #'   no outcome and every column is a feature.
@@ -74,7 +75,9 @@ validate_config <- function(
   outcome = NULL,
   step = NULL
 ) {
-  check_character(outcome, allow_null = TRUE)
+  if (!S7_inherits(outcome, SurvivalOutcomeConfig)) {
+    check_character(outcome, allow_null = TRUE)
+  }
   if (!is.null(step)) {
     step <- clean_int(step)
   }

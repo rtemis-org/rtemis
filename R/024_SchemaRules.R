@@ -198,6 +198,32 @@ UnionSelectionRule <- new_class(
 )
 
 
+# %% ForbidWithAlternative ----
+#' Require a property to be unset when a union holds a declared alternative
+#' @field property Character: Nullable property.
+#' @field union Character: Union-valued property.
+#' @field alternative Integer \[1, Inf): One-based position in the union declaration.
+#' @keywords internal
+#' @noRd
+ForbidWithAlternative <- new_class(
+  "ForbidWithAlternative",
+  package = "rtemis",
+  parent = SchemaRule,
+  properties = list(
+    property = prop_string(
+      "",
+      description = "Property that must be unset while the union holds the alternative."
+    ),
+    union = prop_string("", description = "Union-valued property."),
+    alternative = prop_integer(
+      1L,
+      min = 1L,
+      description = "Position of the alternative in its declaration."
+    )
+  )
+)
+
+
 # %% StatusValueRule ----
 #' Pair metric availability with a row of statuses
 #' @field values,statuses Character: Names of the value and status table properties.
@@ -239,6 +265,16 @@ schema_rule_fields <- function(rule) {
     rule@id
   )
   out[["kind"]] <- S7_class(rule)@name
+  # An operand that is no object states no counted property.
+  for (nm in intersect(c("left_rows", "right_rows"), names(out))) {
+    if (!nzchar(out[[nm]])) {
+      out[[nm]] <- NULL
+    }
+  }
+  # An operand compared as a whole states no members.
+  if (is.null(out[["left_members"]])) {
+    out[["left_members"]] <- NULL
+  }
   if ("conditions" %in% names(out)) {
     out[["conditions"]] <- lapply(rule@conditions, props)
   }
@@ -284,6 +320,7 @@ schema_rule_from_fields <- function(fields) {
     ForbidTogether = ForbidTogether,
     RequireConditions = RequireConditions,
     UnionSelectionRule = UnionSelectionRule,
+    ForbidWithAlternative = ForbidWithAlternative,
     StatusValueRule = StatusValueRule,
     CompareFields = CompareFields,
     SumBound = SumBound,
@@ -291,7 +328,9 @@ schema_rule_from_fields <- function(fields) {
     RowCountMatches = RowCountMatches,
     FactorLevelsMatch = FactorLevelsMatch,
     ProbabilityColumnsMatch = ProbabilityColumnsMatch,
+    ColumnCountMatches = ColumnCountMatches,
     SubsetOf = SubsetOf,
+    DisjointStrings = DisjointStrings,
     NonIncreasing = NonIncreasing,
     PresenceRule = PresenceRule,
     NonEmptyStrings = NonEmptyStrings,
@@ -309,7 +348,7 @@ schema_rule_from_fields <- function(fields) {
   if ("when" %in% names(fields)) {
     fields[["when"]] <- do.call(SchemaPredicate, fields[["when"]])
   }
-  for (nm in intersect(c("properties"), names(fields))) {
+  for (nm in intersect(c("properties", "left_members"), names(fields))) {
     fields[[nm]] <- unlist(fields[[nm]], use.names = FALSE)
   }
   do.call(cls, fields)
@@ -405,6 +444,22 @@ validate_rule_declaration <- function(rule, cls) {
         rule[["alternative"]] > length(spec[["alternatives"]])
     ) {
       fail("select an existing alternative of a declared union property.")
+    }
+    return(NULL)
+  } else if (rule[["kind"]] == "ForbidWithAlternative") {
+    spec <- get_spec_fields(cls@properties[[rule[["union"]]]])
+    if (
+      is.null(spec[["alternatives"]]) ||
+        rule[["alternative"]] > length(spec[["alternatives"]])
+    ) {
+      fail("select an existing alternative of a declared union property.")
+    }
+    property <- get_spec_fields(cls@properties[[rule[["property"]]]])
+    if (!isTRUE(property[["nullable"]])) {
+      fail("a property that must be unset requires a nullable declaration.")
+    }
+    if (rule[["property"]] == rule[["union"]]) {
+      fail("the property and the union must be distinct.")
     }
     return(NULL)
   } else if (rule[["kind"]] == "StatusValueRule") {
@@ -507,6 +562,20 @@ validate_class_rules <- function(self, rules) {
       ) {
         return(paste0("[", rule[["id"]], "] ", rule[["message"]]))
       }
+    } else if (rule[["kind"]] == "ForbidWithAlternative") {
+      value <- prop(self, rule[["union"]])
+      if (is.null(value) || is.null(prop(self, rule[["property"]]))) {
+        return(NULL)
+      }
+      spec <- get_spec_fields(S7_class(self)@properties[[rule[["union"]]]])
+      if (
+        is.null(validate_value(
+          value,
+          spec[["alternatives"]][[rule[["alternative"]]]]
+        ))
+      ) {
+        return(paste0("[", rule[["id"]], "] ", rule[["message"]]))
+      }
     } else if (rule[["kind"]] %in% c("ForbidTogether", "RequireConditions")) {
       if (
         identical(
@@ -596,6 +665,34 @@ class_rule_clauses <- function(cls) {
             )
           ),
           then = list(properties = stats::setNames(list(selected), nm))
+        )))
+      }
+      if (rule[["kind"]] == "ForbidWithAlternative") {
+        nm <- rule[["union"]]
+        spec <- get_spec_fields(cls@properties[[nm]])
+        index <- rule[["alternative"]] - 1L + as.integer(spec[["nullable"]])
+        return(list(list(
+          `$comment` = rule[["id"]],
+          `if` = list(
+            required = I(nm),
+            properties = stats::setNames(
+              list(list(
+                `$ref` = paste0(
+                  "#/properties/",
+                  default_pointer(nm),
+                  "/anyOf/",
+                  index
+                )
+              )),
+              nm
+            )
+          ),
+          then = list(
+            properties = stats::setNames(
+              list(list(type = "null")),
+              rule[["property"]]
+            )
+          )
         )))
       }
       if (rule[["kind"]] %in% c("ForbidTogether", "RequireConditions")) {

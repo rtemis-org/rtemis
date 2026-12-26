@@ -763,6 +763,7 @@ method(explain, Supervised) <- function(
   verbosity = 1L,
   ...
 ) {
+  check_task_supported(x@type, "explain")
   check_inherits(newdata, "data.frame")
   if (is.null(config)) {
     config <- setup_SHAP()
@@ -793,7 +794,13 @@ method(explain, Supervised) <- function(
   # Both go through the same pipeline as `predict()`: contributions computed
   # from differently transformed features than the predictions they decompose
   # would be silently mismatched.
-  features <- supervised_features(x, newdata, verbosity = 0L)
+  # A contribution is a part of a prediction, so each case needs one.
+  features <- supervised_features(
+    x,
+    newdata,
+    verbosity = 0L,
+    complete = TRUE
+  )
   bg <- shap_background(x, background, config, verbosity = verbosity)
 
   computed <- if (identical(estimator, "KernelSHAP")) {
@@ -1007,6 +1014,7 @@ method(explain, SupervisedRes) <- function(
   type = c("avg", "all"),
   ...
 ) {
+  check_task_supported(x@type, "explain")
   type <- match_arg(type, c("avg", "all"))
   msg(
     "Explaining ",
@@ -1670,7 +1678,13 @@ shap_background <- function(x, background, config, verbosity = 1L) {
       )
     }
   }
-  features <- supervised_features(x, background, verbosity = 0L)
+  features <- supervised_features(
+    x,
+    background,
+    verbosity = 0L,
+    where = "`background`",
+    complete = TRUE
+  )
   n <- config@background_n
   if (!is.null(n) && n < NROW(features)) {
     # `with_seed()` restores the caller's RNG state after the draw.

@@ -310,25 +310,6 @@ mlp_inputs <- function(dat, numeric_features, categorical_features) {
   }
   x_numeric <- mlp_matrix(dat, numeric_features, "double")
   x_categorical <- mlp_matrix(dat, categorical_features, "integer")
-  # Both matrices, and before either becomes a tensor. A missing category code
-  # is the worse of the two: `factor2integer` codes NA as NA by design, and an
-  # NA index reaches `nn_embedding` as an out-of-range lookup that libtorch
-  # reports with a sixty-frame C++ trace naming no column. Training rejects
-  # missing values outright, so this is the predict-time path.
-  incomplete <- c(
-    numeric_features[colSums(is.na(x_numeric)) > 0L],
-    categorical_features[colSums(is.na(x_categorical)) > 0L]
-  )
-  if (length(incomplete) > 0L) {
-    rtemis.core::abort(
-      "MLP cannot predict from missing values; ",
-      length(incomplete),
-      " feature(s) have them: ",
-      paste0("'", incomplete, "'", collapse = ", "),
-      ".",
-      class = c("rtemis_value_error", "rtemis_input_error")
-    )
-  }
   inputs <- list(torch::torch_tensor(x_numeric, dtype = torch::torch_float()))
   if (length(categorical_features) > 0L) {
     inputs <- c(
@@ -696,6 +677,7 @@ method(train_, MLPHyperparameters) <- function(
     verbosity = verbosity - 1L
   )
   dat <- as.data.frame(prp@preprocessed)
+  check_standardized(dat, hyperparameters@algorithm)
   categorical_features <- names(prp@values[["factor2integer_levels"]]) %||%
     character()
   numeric_features <- setdiff(names(dat), categorical_features)

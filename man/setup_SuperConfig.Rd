@@ -37,8 +37,9 @@ A delimited file carries no type information, so this is what decides whether
 a column of labels is a categorical predictor or an unusable string one.
 Applied to all three datasets.}
 
-\item{outcome}{Optional Character: Name of the outcome column; \code{NULL} for
-rtemis's convention, the last column.}
+\item{outcome}{Optional Character or \code{SurvivalOutcomeConfig}: Name of the
+outcome column, or for a survival outcome the output of
+\link{setup_SurvivalOutcome}; \code{NULL} for rtemis's convention, the last column.}
 
 \item{features}{Optional Character vector: Names of the predictor columns;
 \code{NULL} for every column except the outcome.}

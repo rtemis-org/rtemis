@@ -77,11 +77,15 @@ test_that("one estimator name means one value function", {
 
 # %% Registration ----
 test_that("every registered algorithm has exactly one row, and no others do", {
-  # `explain()` promises an answer for every algorithm rtemis can train, so the
-  # table and the roster are the same set. A new algorithm that forgets its row
+  # `explain()` answers for every algorithm that fits a regression or a
+  # classification, so the table holds exactly those. A new algorithm that forgets its row
   # fails here rather than erroring in a user's hands.
-  expect_setequal(methods_table[["name"]], supervised_algorithms[["name"]])
-  expect_identical(nrow(methods_table), nrow(supervised_algorithms))
+  traits <- .supervised_algorithms()
+  explained <- traits[["name"]][
+    traits[["classification"]] | traits[["regression"]]
+  ]
+  expect_setequal(methods_table[["name"]], explained)
+  expect_identical(nrow(methods_table), length(explained))
 })
 
 

@@ -74,8 +74,15 @@ resample <- function(
     # Suggests, and reaching into it here both hard-fails when it is absent and loads its
     # namespace (~450 ms) on the first resample() of every session.
     if (inherits(x, "Surv")) {
-      msg("Survival object will be stratified on time.", verbosity = verbosity)
-      x <- x[, 1]
+      if (!identical(attr(x, "type"), "right")) {
+        rtemis.core::abort(
+          "A `Surv` object must be right-censored, not ",
+          attr(x, "type"),
+          "-censored.",
+          class = c("rtemis_value_error", "rtemis_input_error")
+        )
+      }
+      x <- new_survival_outcome(as.numeric(x[, 1L]), as.numeric(x[, 2L]))
     } else {
       if (NCOL(x) > 1L) {
         # Stratifying on last column, i.e. outcome, is almost universal;
@@ -392,7 +399,7 @@ kfold <- function(
   if (is.null(stratify_var)) {
     stratify_var <- x
   }
-  strata <- strat_groups(stratify_var, strat_n_bins, verbosity)
+  strata <- strat_groups(stratify_var, strat_n_bins, verbosity, min_size = k)
   if (strata[["n_groups"]] == 1L) {
     rtemis.core::abort(
       "Only one unique value present in stratify_var.",
@@ -438,9 +445,17 @@ kfold <- function(
 #' variable is cut into `strat_n_bins` equal-width intervals, or one per
 #' distinct value when it has fewer.
 #'
+#' A survival outcome stratifies by event and censoring first, then by up to
+#' `strat_n_bins` quantile intervals of time within each. The number of
+#' intervals is limited so that each stratum has at least `min_size` cases where
+#' the times are distinct; tied times share an interval. Folds are drawn within
+#' a stratum, and one with fewer cases than folds would leave the same folds
+#' without an event in every stratum.
+#'
 #' @param stratify_var Vector: Variable to stratify by.
 #' @param strat_n_bins Integer: Intervals for a numeric variable.
 #' @param verbosity Integer: Verbosity level.
+#' @param min_size Integer [1, Inf): Smallest stratum of a survival outcome.
 #'
 #' @return List with `groups` (integer stratum per case), `n_groups`, and
 #'   `n_bins`: the intervals a numeric variable was cut into, or NULL for a
@@ -449,7 +464,15 @@ kfold <- function(
 #' @author EDG
 #' @keywords internal
 #' @noRd
-strat_groups <- function(stratify_var, strat_n_bins, verbosity = 1L) {
+strat_groups <- function(
+  stratify_var,
+  strat_n_bins,
+  verbosity = 1L,
+  min_size = 1L
+) {
+  if (is_survival_outcome(stratify_var)) {
+    return(strat_groups_survival(stratify_var, strat_n_bins, min_size))
+  }
   if (
     is.factor(stratify_var) ||
       is.character(stratify_var) ||
@@ -479,6 +502,55 @@ strat_groups <- function(stratify_var, strat_n_bins, verbosity = 1L) {
 } # /rtemis::strat_groups
 
 
+# %% strat_groups_survival ----
+#' Strata of a survival outcome
+#'
+#' @param y `survival_outcome` vector.
+#' @param strat_n_bins Integer: Largest number of time intervals.
+#' @param min_size Integer [1, Inf): Smallest stratum.
+#'
+#' @return As `strat_groups()`; `n_bins` is the largest number of intervals
+#'   used.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+strat_groups_survival <- function(y, strat_n_bins, min_size = 1L) {
+  time <- survival_time(y)
+  event <- survival_event(y)
+  if (anyNA(time)) {
+    rtemis.core::abort(
+      "A survival outcome must have no missing values to stratify on; ",
+      sum(is.na(time)),
+      " are missing.",
+      class = c("rtemis_missing_data", "rtemis_data_error")
+    )
+  }
+  groups <- integer(length(time))
+  n_groups <- 0L
+  n_bins <- 1L
+  for (status in sort(unique(event))) {
+    in_status <- which(event == status)
+    bins <- max(1L, min(strat_n_bins, length(in_status) %/% min_size))
+    breaks <- unique(stats::quantile(
+      time[in_status],
+      probs = seq(0, 1, length.out = bins + 1L),
+      names = FALSE
+    ))
+    # Interior breaks alone: `findInterval()` numbers the intervals from 0.
+    interior <- breaks[-c(1L, length(breaks))]
+    bin <- match(
+      findInterval(time[in_status], interior, left.open = TRUE),
+      sort(unique(findInterval(time[in_status], interior, left.open = TRUE)))
+    )
+    groups[in_status] <- n_groups + bin
+    n_groups <- n_groups + max(bin)
+    n_bins <- max(n_bins, max(bin))
+  }
+  list(groups = groups, n_groups = n_groups, n_bins = n_bins)
+} # /rtemis::strat_groups_survival
+
+
 #' Resample using Stratified Subsamples
 #'
 #' @inheritParams resample
@@ -503,7 +575,12 @@ strat_sub <- function(
   if (is.null(stratify_var)) {
     stratify_var <- x
   }
-  strata <- strat_groups(stratify_var, strat_n_bins, verbosity)
+  strata <- strat_groups(
+    stratify_var,
+    strat_n_bins,
+    verbosity,
+    min_size = ceiling(1 / (1 - train_p))
+  )
   strat_n_bins <- strata[["n_bins"]] %||% strat_n_bins
   ids <- seq_along(x)
   cuts <- strata[["groups"]]

@@ -23,11 +23,14 @@ train(
 )
 }
 \arguments{
-\item{x}{Tabular data, i.e. data.frame, data.table, or tbl_df (tibble): Training set data.}
+\item{x}{Tabular data, i.e. data.frame, data.table, or tbl_df (tibble): Training set data, with
+the outcome in the last column. A numeric outcome trains a regression model, a factor a
+classification model, and a \link{survival_outcome} a survival model.}
 
-\item{dat_validation}{Tabular data: Validation set data.}
+\item{dat_validation}{Tabular data: Validation set data, with the predictors of the training
+data in name, order, and type (numeric or factor).}
 
-\item{dat_test}{Tabular data: Test set data.}
+\item{dat_test}{Tabular data: Test set data, with the same requirement.}
 
 \item{weights}{Optional vector of case weights.}
 
@@ -73,6 +76,7 @@ Pass FALSE explicitly to skip it.}
 }
 \value{
 Object of class \code{Regression(Supervised)}, \code{RegressionRes(SupervisedRes)},
+\code{Survival(Supervised)}, \code{SurvivalRes(SupervisedRes)},
 \code{Classification(Supervised)}, or \code{ClassificationRes(SupervisedRes)}.
 }
 \description{
@@ -103,8 +107,8 @@ User-defined preprocessing through \code{preprocessor_config} is applied on trai
 the learned parameters are stored in the returned Supervised or SupervisedRes object, and the
 preprocessing is applied on validation and test data.
 
-For missing values, prefer an algorithm that accepts them, such as LightGBM, LightRF, Ranger
-or CART. For an algorithm that requires complete data, impute with
+For missing values, prefer an algorithm that accepts them, such as LightGBM, LightRF, XGBoost, Ranger,
+or CART; a Ranger survival forest requires complete data. For an algorithm that requires complete data, impute with
 \code{setup_SupervisedPreprocessor(impute = TRUE)}, which uses mean and mode imputation by
 default. missRanger imputation is fitted on every training set, including every tuning
 resample, and multiplies the memory and computation of a run; see the Imputation section of
@@ -114,6 +118,28 @@ resample, and multiplies the memory and computation of a run; see the Imputation
 
 For binary classification, the outcome should be a factor where \emph{the 2nd level
 corresponds to the positive class}.
+
+\strong{Survival}
+
+For a right-censored time to an event, combine the time and event columns into one outcome with
+\link{set_survival_outcome}. GLMNET, CART, Ranger, AFT, and XGBoost support survival.
+
+The predictions are a \code{SurvivalPrediction} object. It holds a risk score, higher for an earlier
+expected event; the median time to event; and the probability of being event-free at each of a
+set of times. Printing it states how the algorithm obtained each part:
+\itemize{
+\item GLMNET and CART estimate a relative hazard. The survival probabilities and the median time
+follow from it and a baseline hazard estimated from the training set.
+\item Ranger estimates the survival curve, and the median time follows from it.
+\item AFT and XGBoost model the time to event itself, in the unit of the outcome, with a stated
+distribution.
+}
+
+For GLMNET, CART, and Ranger, a median time is \code{NA} where the survival curve does not reach 0.5
+within the follow-up of the training set.
+
+\code{predict(mod, newdata, times = )} returns survival probabilities at chosen times. Tuning
+minimizes the integrated Brier score by default; see \link{survival_metrics} for the metrics.
 
 \strong{Resampling}
 

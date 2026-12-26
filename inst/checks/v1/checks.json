@@ -1,12 +1,12 @@
 {
   "$id": "https://schema.rtemis.org/checks/v1/checks.json",
   "title": "rtemis data checks",
-  "description": "Whether a config is right for the data it is about to run on, as rules rather than as code. Each rule reads a `profile/r/v1` description of the dataset, a config document, the outcome column's name, and `traits/v1`; none reads the data. Generated from rtemis's own checks, which remain the reference implementation.",
+  "description": "Whether a config is right for the data it is about to run on, as rules rather than as code. Each rule reads a `profile/r/v1` description of the dataset, a config document, the outcome the config names, and `traits/v1`; none reads the data. Generated from rtemis's own checks, which remain the reference implementation.",
   "expression_language": "jsonlogic",
   "inputs": {
     "profile": "https://schema.rtemis.org/profile/r/v1/schema.json",
     "config": "The config being validated, with defaults resolved.",
-    "outcome": "Name of the outcome column, or null to take rtemis's convention.",
+    "outcome": "The config's outcome: the name of the outcome column, an object naming the time and event columns of a survival outcome, or null to take rtemis's convention.",
     "traits": "https://schema.rtemis.org/traits/v1/traits.json"
   },
   "evaluation": {
@@ -118,6 +118,83 @@
       }
     },
     {
+      "name": "outcome_is_survival",
+      "kind": "expr",
+      "logic": {
+        "!==": [
+          {
+            "var": "outcome.time"
+          },
+          null
+        ]
+      }
+    },
+    {
+      "name": "survival_columns",
+      "kind": "scan",
+      "source": {
+        "logic": {
+          "var": "profile.columns"
+        }
+      },
+      "where": {
+        "and": [
+          {
+            "===": [
+              {
+                "var": "bindings.outcome_is_survival"
+              },
+              true
+            ]
+          },
+          {
+            "or": [
+              {
+                "===": [
+                  {
+                    "var": "item.name"
+                  },
+                  {
+                    "var": "outcome.time"
+                  }
+                ]
+              },
+              {
+                "===": [
+                  {
+                    "var": "item.name"
+                  },
+                  {
+                    "var": "outcome.event"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "n_survival_columns",
+      "kind": "expr",
+      "logic": {
+        "reduce": [
+          {
+            "var": "bindings.survival_columns"
+          },
+          {
+            "+": [
+              {
+                "var": "accumulator"
+              },
+              1
+            ]
+          },
+          0
+        ]
+      }
+    },
+    {
       "name": "outcome_resolvable",
       "kind": "expr",
       "logic": {
@@ -150,6 +227,14 @@
               },
               1
             ]
+          },
+          {
+            "===": [
+              {
+                "var": "bindings.n_survival_columns"
+              },
+              2
+            ]
           }
         ]
       }
@@ -160,42 +245,55 @@
       "logic": {
         "if": [
           {
-            "!==": [
+            "===": [
               {
-                "var": "outcome"
+                "var": "bindings.outcome_is_survival"
               },
-              null
+              true
             ]
           },
-          {
-            "var": "outcome"
-          },
+          null,
           {
             "if": [
               {
-                "and": [
+                "!==": [
                   {
-                    "===": [
-                      {
-                        "var": "bindings.supervised"
-                      },
-                      true
-                    ]
+                    "var": "outcome"
                   },
-                  {
-                    ">=": [
-                      {
-                        "var": "bindings.n_columns"
-                      },
-                      2
-                    ]
-                  }
+                  null
                 ]
               },
               {
-                "var": "bindings.last_column"
+                "var": "outcome"
               },
-              null
+              {
+                "if": [
+                  {
+                    "and": [
+                      {
+                        "===": [
+                          {
+                            "var": "bindings.supervised"
+                          },
+                          true
+                        ]
+                      },
+                      {
+                        ">=": [
+                          {
+                            "var": "bindings.n_columns"
+                          },
+                          2
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "var": "bindings.last_column"
+                  },
+                  null
+                ]
+              }
             ]
           }
         ]
@@ -392,6 +490,243 @@
       }
     },
     {
+      "name": "survival_resolved",
+      "kind": "expr",
+      "logic": {
+        "and": [
+          {
+            "===": [
+              {
+                "var": "bindings.outcome_is_survival"
+              },
+              true
+            ]
+          },
+          {
+            "===": [
+              {
+                "var": "bindings.n_survival_columns"
+              },
+              2
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "time_columns",
+      "kind": "scan",
+      "source": {
+        "logic": {
+          "var": "bindings.survival_columns"
+        }
+      },
+      "where": {
+        "===": [
+          {
+            "var": "item.name"
+          },
+          {
+            "var": "outcome.time"
+          }
+        ]
+      },
+      "select": {
+        "dtype": {
+          "if": [
+            {
+              "and": [
+                {
+                  "===": [
+                    {
+                      "var": "bindings.character2factor"
+                    },
+                    true
+                  ]
+                },
+                {
+                  "===": [
+                    {
+                      "var": "item.dtype"
+                    },
+                    "string"
+                  ]
+                }
+              ]
+            },
+            "categorical",
+            {
+              "var": "item.dtype"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "event_columns",
+      "kind": "scan",
+      "source": {
+        "logic": {
+          "var": "bindings.survival_columns"
+        }
+      },
+      "where": {
+        "===": [
+          {
+            "var": "item.name"
+          },
+          {
+            "var": "outcome.event"
+          }
+        ]
+      },
+      "select": {
+        "dtype": {
+          "if": [
+            {
+              "and": [
+                {
+                  "===": [
+                    {
+                      "var": "bindings.character2factor"
+                    },
+                    true
+                  ]
+                },
+                {
+                  "===": [
+                    {
+                      "var": "item.dtype"
+                    },
+                    "string"
+                  ]
+                }
+              ]
+            },
+            "categorical",
+            {
+              "var": "item.dtype"
+            }
+          ]
+        },
+        "n_distinct": {
+          "var": "item.n_distinct"
+        }
+      }
+    },
+    {
+      "name": "time_dtype",
+      "kind": "expr",
+      "logic": {
+        "reduce": [
+          {
+            "var": "bindings.time_columns"
+          },
+          {
+            "if": [
+              {
+                "===": [
+                  {
+                    "var": "accumulator"
+                  },
+                  null
+                ]
+              },
+              {
+                "var": "current.dtype"
+              },
+              {
+                "var": "accumulator"
+              }
+            ]
+          },
+          null
+        ]
+      }
+    },
+    {
+      "name": "event_dtype",
+      "kind": "expr",
+      "logic": {
+        "reduce": [
+          {
+            "var": "bindings.event_columns"
+          },
+          {
+            "if": [
+              {
+                "===": [
+                  {
+                    "var": "accumulator"
+                  },
+                  null
+                ]
+              },
+              {
+                "var": "current.dtype"
+              },
+              {
+                "var": "accumulator"
+              }
+            ]
+          },
+          null
+        ]
+      }
+    },
+    {
+      "name": "event_n_distinct",
+      "kind": "expr",
+      "logic": {
+        "reduce": [
+          {
+            "var": "bindings.event_columns"
+          },
+          {
+            "if": [
+              {
+                "===": [
+                  {
+                    "var": "accumulator"
+                  },
+                  null
+                ]
+              },
+              {
+                "var": "current.n_distinct"
+              },
+              {
+                "var": "accumulator"
+              }
+            ]
+          },
+          null
+        ]
+      }
+    },
+    {
+      "name": "survival_n_missing",
+      "kind": "expr",
+      "logic": {
+        "reduce": [
+          {
+            "var": "bindings.survival_columns"
+          },
+          {
+            "+": [
+              {
+                "var": "accumulator"
+              },
+              {
+                "var": "current.n_missing"
+              }
+            ]
+          },
+          0
+        ]
+      }
+    },
+    {
       "name": "selected_features",
       "kind": "expr",
       "logic": {
@@ -494,6 +829,46 @@
               },
               {
                 "var": "bindings.outcome_name"
+              }
+            ]
+          },
+          {
+            "!": [
+              {
+                "and": [
+                  {
+                    "===": [
+                      {
+                        "var": "bindings.outcome_is_survival"
+                      },
+                      true
+                    ]
+                  },
+                  {
+                    "or": [
+                      {
+                        "===": [
+                          {
+                            "var": "item.name"
+                          },
+                          {
+                            "var": "outcome.time"
+                          }
+                        ]
+                      },
+                      {
+                        "===": [
+                          {
+                            "var": "item.name"
+                          },
+                          {
+                            "var": "outcome.event"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
               }
             ]
           },
@@ -795,6 +1170,36 @@
               },
               {
                 "var": "current.regression"
+              },
+              {
+                "var": "accumulator"
+              }
+            ]
+          },
+          null
+        ]
+      }
+    },
+    {
+      "name": "does_survival",
+      "kind": "expr",
+      "logic": {
+        "reduce": [
+          {
+            "var": "bindings.algorithm_traits"
+          },
+          {
+            "if": [
+              {
+                "===": [
+                  {
+                    "var": "accumulator"
+                  },
+                  null
+                ]
+              },
+              {
+                "var": "current.survival"
               },
               {
                 "var": "accumulator"
@@ -1540,6 +1945,18 @@
             ]
           },
           {
+            "!": [
+              {
+                "===": [
+                  {
+                    "var": "bindings.outcome_is_survival"
+                  },
+                  true
+                ]
+              }
+            ]
+          },
+          {
             "===": [
               {
                 "reduce": [
@@ -1593,6 +2010,62 @@
       "message": "Outcome column '{outcome}' is not in the data. Columns are: {column_labels}."
     },
     {
+      "id": "OUTCOME_MISSING/not-two-survival-columns",
+      "code": "OUTCOME_MISSING",
+      "condition": {
+        "and": [
+          {
+            "===": [
+              {
+                "var": "bindings.outcome_is_survival"
+              },
+              true
+            ]
+          },
+          {
+            "!==": [
+              {
+                "var": "bindings.n_survival_columns"
+              },
+              2
+            ]
+          }
+        ]
+      },
+      "severity": "error",
+      "evidence": {
+        "time": {
+          "var": "outcome.time"
+        },
+        "event": {
+          "var": "outcome.event"
+        },
+        "columns": {
+          "map": [
+            {
+              "var": "profile.columns"
+            },
+            {
+              "var": "name"
+            }
+          ]
+        }
+      },
+      "slots": {
+        "column_labels": {
+          "map": [
+            {
+              "var": "bindings.column_labels"
+            },
+            {
+              "var": "label"
+            }
+          ]
+        }
+      },
+      "message": "A survival outcome must name two columns of the data, its time and its event; the config names '{time}' and '{event}'. Columns are: {column_labels}."
+    },
+    {
       "id": "OUTCOME_TYPE_MISMATCH/unusable-dtype",
       "code": "OUTCOME_TYPE_MISMATCH",
       "applies_when": {
@@ -1641,6 +2114,83 @@
         }
       },
       "message": "Outcome '{outcome}' holds {outcome_dtype} values; rtemis requires an integer, numeric, or factor outcome. Convert it to a factor to classify, or to a number to regress."
+    },
+    {
+      "id": "OUTCOME_TYPE_MISMATCH/algorithm-needs-survival",
+      "code": "OUTCOME_TYPE_MISMATCH",
+      "applies_when": {
+        "and": [
+          {
+            "===": [
+              {
+                "var": "bindings.outcome_resolvable"
+              },
+              true
+            ]
+          },
+          {
+            "===": [
+              {
+                "var": "bindings.outcome_resolved"
+              },
+              true
+            ]
+          },
+          {
+            "in": [
+              {
+                "var": "bindings.outcome_dtype"
+              },
+              [
+                "integer",
+                "number",
+                "categorical"
+              ]
+            ]
+          }
+        ]
+      },
+      "condition": {
+        "and": [
+          {
+            "===": [
+              {
+                "var": "bindings.does_survival"
+              },
+              true
+            ]
+          },
+          {
+            "===": [
+              {
+                "var": "bindings.does_classification"
+              },
+              false
+            ]
+          },
+          {
+            "===": [
+              {
+                "var": "bindings.does_regression"
+              },
+              false
+            ]
+          }
+        ]
+      },
+      "severity": "error",
+      "evidence": {
+        "outcome": {
+          "var": "bindings.outcome_name"
+        },
+        "outcome_dtype": {
+          "var": "bindings.outcome_dtype"
+        },
+        "algorithm": {
+          "var": "bindings.algorithm"
+        }
+      },
+      "message": "Algorithm {algorithm} needs a survival outcome, but outcome '{outcome}' is one column of {outcome_dtype} values. Name the time and event columns in `outcome`."
     },
     {
       "id": "OUTCOME_TYPE_MISMATCH/positive-class-on-numeric",
@@ -1890,6 +2440,159 @@
       "message": "Config declares regression (algorithm {algorithm}) but outcome '{outcome}' holds {outcome_dtype} values, which rtemis reads as classification."
     },
     {
+      "id": "OUTCOME_TYPE_MISMATCH/survival-time",
+      "code": "OUTCOME_TYPE_MISMATCH",
+      "applies_when": {
+        "and": [
+          {
+            "===": [
+              {
+                "var": "bindings.outcome_resolvable"
+              },
+              true
+            ]
+          },
+          {
+            "===": [
+              {
+                "var": "bindings.survival_resolved"
+              },
+              true
+            ]
+          }
+        ]
+      },
+      "condition": {
+        "!": [
+          {
+            "in": [
+              {
+                "var": "bindings.time_dtype"
+              },
+              [
+                "number",
+                "integer"
+              ]
+            ]
+          }
+        ]
+      },
+      "severity": "error",
+      "evidence": {
+        "outcome": {
+          "var": "outcome.time"
+        },
+        "outcome_dtype": {
+          "var": "bindings.time_dtype"
+        }
+      },
+      "message": "Time column '{outcome}' holds {outcome_dtype} values; it must hold numbers greater than 0."
+    },
+    {
+      "id": "OUTCOME_TYPE_MISMATCH/survival-event",
+      "code": "OUTCOME_TYPE_MISMATCH",
+      "applies_when": {
+        "and": [
+          {
+            "===": [
+              {
+                "var": "bindings.outcome_resolvable"
+              },
+              true
+            ]
+          },
+          {
+            "===": [
+              {
+                "var": "bindings.survival_resolved"
+              },
+              true
+            ]
+          }
+        ]
+      },
+      "condition": {
+        "or": [
+          {
+            "!": [
+              {
+                "in": [
+                  {
+                    "var": "bindings.event_dtype"
+                  },
+                  [
+                    "boolean",
+                    "integer",
+                    "number"
+                  ]
+                ]
+              }
+            ]
+          },
+          {
+            ">": [
+              {
+                "var": "bindings.event_n_distinct"
+              },
+              2
+            ]
+          }
+        ]
+      },
+      "severity": "error",
+      "evidence": {
+        "outcome": {
+          "var": "outcome.event"
+        },
+        "outcome_dtype": {
+          "var": "bindings.event_dtype"
+        },
+        "n_distinct": {
+          "var": "bindings.event_n_distinct"
+        }
+      },
+      "message": "Event column '{outcome}' holds {n_distinct} distinct {outcome_dtype} values; it must hold true or 1 for an event and false or 0 for a censored case."
+    },
+    {
+      "id": "OUTCOME_TYPE_MISMATCH/algorithm-lacks-survival",
+      "code": "OUTCOME_TYPE_MISMATCH",
+      "applies_when": {
+        "and": [
+          {
+            "===": [
+              {
+                "var": "bindings.outcome_resolvable"
+              },
+              true
+            ]
+          },
+          {
+            "===": [
+              {
+                "var": "bindings.survival_resolved"
+              },
+              true
+            ]
+          }
+        ]
+      },
+      "condition": {
+        "===": [
+          {
+            "var": "bindings.does_survival"
+          },
+          false
+        ]
+      },
+      "severity": "error",
+      "evidence": {
+        "algorithm": {
+          "var": "bindings.algorithm"
+        }
+      },
+      "message": "Algorithm {algorithm} does not support a survival outcome."
+    },
+    {
       "id": "RESAMPLE_MIN_CLASS/levels-not-carried",
       "code": "RESAMPLE_MIN_CLASS",
       "over": "resamplers",
@@ -2116,6 +2819,49 @@
         }
       },
       "message": "The {type} resampler at `{resampler}` needs at least 2 rows; the data has {n_rows}."
+    },
+    {
+      "id": "RESAMPLE_N_ROWS/survival-leave-one-out",
+      "code": "RESAMPLE_N_ROWS",
+      "over": "resamplers",
+      "applies_when": {
+        "and": [
+          {
+            "===": [
+              {
+                "var": "bindings.outcome_resolvable"
+              },
+              true
+            ]
+          },
+          {
+            "===": [
+              {
+                "var": "bindings.survival_resolved"
+              },
+              true
+            ]
+          }
+        ]
+      },
+      "condition": {
+        "===": [
+          {
+            "var": "item.value.type"
+          },
+          "LOOCV"
+        ]
+      },
+      "severity": "error",
+      "evidence": {
+        "resampler": {
+          "var": "item.pointer"
+        },
+        "type": {
+          "var": "item.value.type"
+        }
+      },
+      "message": "The {type} resampler at `{resampler}` tests on one case at a time; the metrics of a survival model need more than one case in each test set."
     },
     {
       "id": "RESAMPLE_N_ROWS/more-folds-than-rows",
@@ -3761,6 +4507,54 @@
         }
       },
       "message": "Outcome '{outcome}' has {n_missing} missing {n_missing|value|values}. Preprocessing transforms features, so no setting removes them: drop those rows before training."
+    },
+    {
+      "id": "MISSING_INCOMPATIBLE/survival-outcome-has-gaps",
+      "code": "MISSING_INCOMPATIBLE",
+      "applies_when": {
+        "and": [
+          {
+            "===": [
+              {
+                "var": "bindings.outcome_resolvable"
+              },
+              true
+            ]
+          },
+          {
+            "===": [
+              {
+                "var": "bindings.survival_resolved"
+              },
+              true
+            ]
+          }
+        ]
+      },
+      "condition": {
+        ">": [
+          {
+            "var": "bindings.survival_n_missing"
+          },
+          0
+        ]
+      },
+      "severity": "error",
+      "evidence": {
+        "time": {
+          "var": "outcome.time"
+        },
+        "event": {
+          "var": "outcome.event"
+        },
+        "n_missing": {
+          "var": "bindings.survival_n_missing"
+        },
+        "n_rows": {
+          "var": "profile.n_rows"
+        }
+      },
+      "message": "Outcome columns '{time}' and '{event}' have {n_missing} missing {n_missing|value|values}. Preprocessing transforms features, so no setting removes them: drop those rows before training."
     },
     {
       "id": "MISSING_INCOMPATIBLE/complete-cases-leaves-nothing",

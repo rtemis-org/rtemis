@@ -22,7 +22,9 @@ are drawn from it after the test set is held out.}
 \item{hyperparameters}{\code{Hyperparameters} object: Must be fixed, not a search
 space -- this measures one model, not a tuning run.}
 
-\item{dat_test}{Optional tabular data: Test set. NULL holds one out of \code{x}.}
+\item{dat_test}{Optional tabular data: Test set. NULL holds one out of \code{x}.
+Its predictors must have no missing values for an algorithm that takes none
+in training.}
 
 \item{true_values}{Optional Numeric vector: The true function at the test
 cases, in their order. Regression: \code{f(x)}. Classification: the probability of

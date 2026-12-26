@@ -1244,6 +1244,7 @@ method(review, SupervisedRes) <- function(
 #' @keywords internal
 #' @noRd
 review_supervised <- function(x, confidence_level, min_cases_per_predictor) {
+  check_task_supported(x@type, "review")
   confidence_level <- confidence_level %||% 0.95
   min_cases_per_predictor <- min_cases_per_predictor %||% 10
   check_unit_open_scalar(confidence_level)

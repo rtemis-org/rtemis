@@ -76,16 +76,22 @@ AUDIT_RESULT_CLASSES <- c(
   "Metrics",
   "RegressionMetrics",
   "ClassificationMetrics",
+  "SurvivalMetrics",
   "DecompositionMetrics",
   "MetricsRes",
   "RegressionMetricsRes",
   "ClassificationMetricsRes",
+  "SurvivalMetricsRes",
+  "SurvivalOutcome",
+  "SurvivalPrediction",
   "Supervised",
   "Regression",
   "Classification",
   "CalibratedClassification",
   "SupervisedRes",
+  "Survival",
   "RegressionRes",
+  "SurvivalRes",
   "ClassificationRes",
   "CalibratedClassificationRes",
   "VariableImportance",
@@ -732,6 +738,31 @@ audit_prop_docs <- function(r_dir, classes = NULL, aliases = PROP_DOC_ALIASES) {
     }
     if (is.na(valid_type) || !valid_type) {
       add("type", doc_type, declared)
+    }
+    if (!identical(doc[["nullable"]], spec@nullable)) {
+      add(
+        "nullable",
+        if (doc[["nullable"]]) "Optional" else "not Optional",
+        if (spec@nullable) "nullable = TRUE" else "nullable = FALSE"
+      )
+    }
+    return(findings)
+  }
+  # A union is documented by its alternatives, joined by "or".
+  if (identical(spec@type, "union")) {
+    declared <- vapply(
+      spec@alternatives,
+      function(member) {
+        if (!is.null(member@target_class)) {
+          return(sub("^.*::", "", member@target_class))
+        }
+        names(DOC_TYPE_MAP)[[match(member@type, DOC_TYPE_MAP)]]
+      },
+      character(1L)
+    )
+    documented <- strsplit(gsub("`", "", doc_type), " or ", fixed = TRUE)[[1L]]
+    if (!setequal(documented, declared)) {
+      add("type", doc_type, paste(declared, collapse = " or "))
     }
     if (!identical(doc[["nullable"]], spec@nullable)) {
       add(

@@ -19,6 +19,7 @@
 #' @param execution_config Optional `ExecutionConfig`: Where the prediction
 #' runs; NULL means the host's defaults.
 #' @param verbosity Integer: Verbosity level.
+#' @param complete Logical: As for `meta_predict()`.
 #'
 #' @return Numeric matrix: cases x entries, columns named by entry.
 #'
@@ -30,7 +31,8 @@ level_one_matrix <- function(
   entry_features,
   newdata,
   execution_config = NULL,
-  verbosity = 0L
+  verbosity = 0L,
+  complete = FALSE
 ) {
   rows <- seq_len(NROW(newdata))
   columns <- lapply(names(base_models), function(entry) {
@@ -38,7 +40,8 @@ level_one_matrix <- function(
       base_models[[entry]],
       meta_features(newdata, rows, entry_features[[entry]]),
       execution_config = execution_config,
-      verbosity = verbosity
+      verbosity = verbosity,
+      complete = complete
     )
   })
   out <- do.call(cbind, columns)
@@ -294,12 +297,18 @@ method(predict_super, StackedLearner) <- function(
   verbosity = 0L
 ) {
   check_inherits(newdata, "data.frame")
+  # A meta learner that takes no missing values would refuse the `NA` of a base
+  # learner under the name of its library entry; the base learner refuses the
+  # case under the name of the column.
   level_one <- level_one_matrix(
     model@base_models,
     model@entry_features,
     newdata,
     execution_config = execution_config,
-    verbosity = verbosity - 1L
+    verbosity = verbosity - 1L,
+    complete = !is.null(model@meta_model) &&
+      !model@meta_model@algorithm %in% SUPERVISED_PREDICTS_NA &&
+      isFALSE(algorithm_allows_missing(model@meta_model@algorithm))
   )
   if (!is.null(model@discrete_winner)) {
     return(as.numeric(level_one[, model@discrete_winner]))

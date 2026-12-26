@@ -38,8 +38,8 @@ CONFORMAL_RESOLVED_METHODS <- c(
 # `setup_SplitConformal()`.
 CONFORMAL_SCORES <- c("absolute", "LAC", "APS")
 
-# The two shapes a region takes, decided by the outcome exactly as
-# `SUPERVISED_TYPES` is.
+# The two shapes a region takes: an interval for a numeric outcome, a set of
+# classes for a factor.
 PREDICTION_REGION_TYPES <- c("Interval", "Set")
 
 

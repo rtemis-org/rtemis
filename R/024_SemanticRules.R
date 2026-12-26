@@ -109,6 +109,44 @@ SubsetOf <- new_class(
 )
 
 
+# %% DisjointStrings ----
+#' Require two string properties to have no string in common
+#'
+#' `left_members` empty compares a string-valued left operand and passes one
+#' that is an object. `left_members` set compares the named string members of an
+#' object and passes a left operand that is a string.
+#'
+#' @field left Character: Property holding a string or an object.
+#' @field left_members Optional Character vector: String members of an object
+#'   operand.
+#' @field right Character: String or string array property.
+#' @keywords internal
+#' @noRd
+DisjointStrings <- new_class(
+  "DisjointStrings",
+  package = "rtemis",
+  parent = SchemaRule,
+  properties = list(
+    left = prop_string(
+      "",
+      description = "Property holding a string or an object with string members."
+    ),
+    left_members = prop_string(
+      NULL,
+      nullable = TRUE,
+      vector = TRUE,
+      min_items = 1L,
+      unique_items = TRUE,
+      description = "String members compared when the first operand is an object."
+    ),
+    right = prop_string(
+      "",
+      description = "String or string array sharing no string with the first operand."
+    )
+  )
+)
+
+
 # %% NonIncreasing ----
 #' Require an array to be non-increasing
 #' @field property Character: Numeric array property name.
@@ -220,6 +258,7 @@ validate_relation_declaration <- function(rule, cls, fail) {
     rule[["kind"]],
     RowCountMatches = ,
     FactorLevelsMatch = ,
+    ColumnCountMatches = ,
     ProbabilityColumnsMatch = validate_result_relation(rule, cls, fail),
     CompareFields = {
       require_spec(rule[["left"]], c("integer", "number"))
@@ -242,6 +281,7 @@ validate_relation_declaration <- function(rule, cls, fail) {
         fail("subset must name distinct properties.")
       }
     },
+    DisjointStrings = validate_disjoint_strings(rule, cls, fail),
     NonIncreasing = require_spec(
       rule[["property"]],
       c("integer", "number"),
@@ -264,6 +304,109 @@ validate_relation_declaration <- function(rule, cls, fail) {
     fail("unsupported rule kind.")
   )
   NULL
+}
+
+
+# %% validate_disjoint_strings ----
+#' Validate the operands of a `DisjointStrings` rule
+#' @param rule Named list: Portable rule fields.
+#' @param cls S7 class: Declaring class.
+#' @param fail Function: Raise a declaration error.
+#' @return NULL.
+#' @keywords internal
+#' @noRd
+validate_disjoint_strings <- function(rule, cls, fail) {
+  members <- rule[["left_members"]]
+  operands <- c(rule[["left"]], rule[["right"]], members)
+  if (any(!nzchar(operands) | grepl(".", operands, fixed = TRUE))) {
+    fail("relational property names must be non-empty and contain no periods.")
+  }
+  if (rule[["left"]] == rule[["right"]]) {
+    fail("disjoint operands must be distinct properties.")
+  }
+  is_string <- function(spec, containers = "none") {
+    !is.null(spec) &&
+      spec@type == "string" &&
+      spec@container %in% containers &&
+      !spec@tunable &&
+      !spec@broadcast &&
+      is.null(spec@items) &&
+      is.null(spec@target_class)
+  }
+  left <- get_spec(cls@properties[[rule[["left"]]]])
+  alternatives <- if (!is.null(left) && left@type == "union") {
+    left@alternatives
+  } else {
+    list(left)
+  }
+  comparable <- if (is.null(members)) {
+    any(vapply(alternatives, is_string, logical(1L)))
+  } else {
+    objects <- Filter(
+      function(spec) {
+        !is.null(spec) &&
+          spec@container == "none" &&
+          !is.null(spec@target_class)
+      },
+      alternatives
+    )
+    length(objects) > 0L &&
+      all(vapply(
+        objects,
+        function(spec) {
+          target <- declared_class(spec@target_class)
+          is.null(target) ||
+            all(vapply(
+              members,
+              function(nm) is_string(get_spec(target@properties[[nm]])),
+              logical(1L)
+            ))
+        },
+        logical(1L)
+      ))
+  }
+  if (!comparable) {
+    fail(paste0(
+      "@",
+      rule[["left"]],
+      if (is.null(members)) {
+        " has an unsupported type or value shape for DisjointStrings."
+      } else {
+        paste0(
+          " must refer to an object whose members ",
+          paste(members, collapse = ", "),
+          " are single strings, for DisjointStrings."
+        )
+      }
+    ))
+  }
+  right <- get_spec(cls@properties[[rule[["right"]]]])
+  if (!is_string(right, c("none", "array"))) {
+    fail(paste0(
+      "@",
+      rule[["right"]],
+      " has an unsupported type or value shape for DisjointStrings."
+    ))
+  }
+  NULL
+}
+
+
+# %% disjoint_operand ----
+#' Read the strings of the left operand of a `DisjointStrings` rule
+#' @param value Property value.
+#' @param members Optional Character vector: String members of an object.
+#' @return Character vector, empty where the operand has the other form.
+#' @keywords internal
+#' @noRd
+disjoint_operand <- function(value, members) {
+  if (is.null(members)) {
+    return(if (is.character(value)) value else character())
+  }
+  if (!S7_inherits(value)) {
+    return(character())
+  }
+  unlist(lapply(members, function(nm) prop(value, nm)), use.names = FALSE)
 }
 
 
@@ -290,6 +433,7 @@ relation_rule_fails <- function(self, rule) {
     rule[["kind"]],
     RowCountMatches = ,
     FactorLevelsMatch = ,
+    ColumnCountMatches = ,
     ProbabilityColumnsMatch = result_relation_fails(self, rule),
     CompareFields = !is.null(value(rule[["left"]])) &&
       !is.null(value(rule[["right"]])) &&
@@ -311,6 +455,10 @@ relation_rule_fails <- function(self, rule) {
     SubsetOf = !is.null(value(rule[["subset"]])) &&
       !is.null(value(rule[["superset"]])) &&
       !all(value(rule[["subset"]]) %in% value(rule[["superset"]])),
+    DisjointStrings = any(
+      disjoint_operand(value(rule[["left"]]), rule[["left_members"]]) %in%
+        value(rule[["right"]])
+    ),
     NonIncreasing = !is.null(value(rule[["property"]])) &&
       is.unsorted(rev(value(rule[["property"]]))),
     PresenceRule = {
@@ -496,10 +644,11 @@ predicate_logic <- function(predicate) {
 #' initial accumulator, so nested scopes never depend on a port-specific lookup.
 #'
 #' @param rule Named list: Portable rule fields.
+#' @param cls S7 class: Declaring class.
 #' @return Boolean JSONLogic expression, or NULL for rules wholly expressed by schema.
 #' @keywords internal
 #' @noRd
-relation_rule_logic <- function(rule) {
+relation_rule_logic <- function(rule, cls) {
   op <- rule_logic_node
   v <- rule_logic_var
   present <- function(nm) op("!==", v(nm), NULL)
@@ -510,6 +659,7 @@ relation_rule_logic <- function(rule) {
     rule[["kind"]],
     RowCountMatches = ,
     FactorLevelsMatch = ,
+    ColumnCountMatches = ,
     ProbabilityColumnsMatch = result_relation_logic(rule),
     CompareFields = op(
       "and",
@@ -577,6 +727,30 @@ relation_rule_logic <- function(rule) {
         op("!", last(reduced))
       )
     },
+    DisjointStrings = {
+      left <- if (is.null(rule[["left_members"]])) {
+        rule[["left"]]
+      } else {
+        paste0(rule[["left"]], ".", rule[["left_members"]])
+      }
+      # `in` searches a string for a substring, so two strings are compared
+      # with equality.
+      shared <- if (
+        get_spec(cls@properties[[rule[["right"]]]])@container == "array"
+      ) {
+        "in"
+      } else {
+        "==="
+      }
+      found <- lapply(left, function(nm) {
+        op("and", present(nm), op(shared, v(nm), v(rule[["right"]])))
+      })
+      op(
+        "and",
+        present(rule[["right"]]),
+        if (length(found) == 1L) found[[1L]] else do.call(op, c("or", found))
+      )
+    },
     NonIncreasing = {
       reduced <- op(
         "reduce",
@@ -626,7 +800,7 @@ class_document_rules <- function(cls) {
   rules <- Filter(
     Negate(is.null),
     lapply(schema_rules(cls), function(rule) {
-      logic <- relation_rule_logic(rule)
+      logic <- relation_rule_logic(rule, cls)
       if (is.null(logic)) {
         return(NULL)
       }
