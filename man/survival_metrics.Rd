@@ -22,16 +22,10 @@ the metrics describe.}
 \code{SurvivalMetrics} object.
 }
 \description{
-Harrell's concordance index and the integrated Brier score of a survival
+Integrated Brier score and Harrell's concordance index of a survival
 prediction.
 }
 \details{
-\strong{Concordance} is the share of comparable pairs of cases in which the case
-with the higher risk score has the earlier event. A pair is comparable when
-the case with the shorter time had the event. 0.5 is the value of a score
-unrelated to the outcome, and 1 a perfect ordering. Two equal risk scores, as
-within a leaf of a tree, count one half.
-
 \strong{Integrated Brier score} is the mean squared difference between the
 predicted survival and the observed status, averaged over time from 0 to the
 last time of the prediction. Before the first of the prediction's times, the
@@ -41,6 +35,12 @@ discrimination together. A case censored at or before a time has an unknown
 status at that time, and each remaining case is weighted by the inverse
 probability of being uncensored (Graf et al., 1999). \code{true_training} supplies
 the cases that probability is estimated from.
+
+\strong{Concordance} is the share of comparable pairs of cases in which the case
+with the higher risk score has the earlier event. A pair is comparable when
+the case with the shorter time had the event. 0.5 is the value of a score
+unrelated to the outcome, and 1 a perfect ordering. Two equal risk scores, as
+within a leaf of a tree, count one half.
 }
 \examples{
 dat <- set_survival_outcome(

@@ -674,6 +674,52 @@ test_that("predictions of a resampled survival model average the curves", {
   expect_gt(length(unique(at_run_times@risk_score)), 1L)
   expect_length(predict(model, newdata, type = "all"), 3L)
   expect_output(print(model), "Concordance|concordance")
+  expect_match(
+    desc(model),
+    "The mean integrated Brier score was .* on the test set, and the mean concordance index was .* on the test set across 3"
+  )
+})
+
+test_that("survival models are described and ranked by the Brier score, with the concordance beside it", {
+  dat <- survival_data()
+  models <- lapply(list(good = c("x1", "x2"), poor = "g"), function(keep) {
+    columns <- c(keep, "survival")
+    train(
+      dat[1:140, columns],
+      dat_test = dat[141:200, columns],
+      hyperparameters = setup_AFT(),
+      verbosity = 0L
+    )
+  })
+  metrics <- lapply(models, function(m) m@metrics_test@metrics)
+  brier <- vapply(metrics, function(m) m[["integrated_brier_score"]], 0)
+  concordance <- vapply(metrics, function(m) m[["concordance"]], 0)
+  expect_named(metrics[[1L]], c("integrated_brier_score", "concordance"))
+  text <- desc(models[["good"]])
+  expect_match(
+    text,
+    paste("and", ddSci(brier[["good"]]), "on the test set, and the"),
+    fixed = TRUE
+  )
+  expect_match(
+    text,
+    paste("and", ddSci(concordance[["good"]]), "on the test set."),
+    fixed = TRUE
+  )
+  # A lower score ranks first, whatever the order in the list.
+  expect_lt(brier[["good"]], brier[["poor"]])
+  text <- desc(models[c("poor", "good")], output_type = "plain")
+  expect_match(text, "The top-performing model was good", fixed = TRUE)
+  expect_match(
+    text,
+    paste0(
+      "In the same order, their test-set concordance was ",
+      ddSci(concordance[["good"]], decimal_places = 3L),
+      " and ",
+      ddSci(concordance[["poor"]], decimal_places = 3L)
+    ),
+    fixed = TRUE
+  )
 })
 
 test_that("tuning a survival model minimizes the integrated Brier score", {

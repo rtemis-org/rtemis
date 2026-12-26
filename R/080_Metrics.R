@@ -171,12 +171,12 @@ regression_metric_columns <- function() {
 # The survival metric set, declared once, as for regression.
 survival_metric_columns <- function() {
   list(
-    concordance = prop_rate(
-      description = "Harrell's concordance index: share of comparable pairs in which the higher risk score has the earlier event."
-    ),
     integrated_brier_score = prop_metric(
       min = 0,
       description = "Brier score of the predicted survival, weighted for censoring and averaged over time from 0 to the horizon."
+    ),
+    concordance = prop_rate(
+      description = "Harrell's concordance index: share of comparable pairs in which the higher risk score has the earlier event."
     )
   )
 }
@@ -389,8 +389,8 @@ method(print, RegressionMetrics) <- function(
 #' @description
 #' Metrics subclass for survival models.
 #'
-#' @field metrics data.frame: One row with `concordance` and
-#'   `integrated_brier_score`.
+#' @field metrics data.frame: One row with `integrated_brier_score` and
+#'   `concordance`.
 #' @field horizon Optional Numeric: Last time the Brier score is integrated to.
 #' @field time_unit Optional Character: Unit of `horizon`.
 #'
@@ -420,8 +420,8 @@ SurvivalMetrics <- schema_class(
     ))
   ),
   constructor = function(
-    concordance,
     integrated_brier_score,
+    concordance,
     horizon = NULL,
     time_unit = NULL,
     sample = NULL
@@ -429,8 +429,8 @@ SurvivalMetrics <- schema_class(
     new_object(
       Metrics(sample = sample),
       metrics = data.frame(
-        concordance = concordance,
-        integrated_brier_score = integrated_brier_score
+        integrated_brier_score = integrated_brier_score,
+        concordance = concordance
       ),
       horizon = horizon,
       time_unit = time_unit
@@ -440,7 +440,7 @@ SurvivalMetrics <- schema_class(
     role = "document",
     slug = "survivalmetrics",
     title = "rtemis SurvivalMetrics",
-    description = "Survival metrics for one sample: a single-row table of the concordance index and the integrated Brier score, with the last time the score is integrated to. Every cell is nullable, a metric being undefined for some samples.",
+    description = "Survival metrics for one sample: a single-row table of the integrated Brier score and the concordance index, with the last time the Brier score is integrated to. Every cell is nullable, a metric being undefined for some samples.",
     order = 35L,
     kind = "report"
   )

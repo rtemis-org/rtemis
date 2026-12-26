@@ -1477,6 +1477,34 @@ desc_preprocessing_decomposition <- function(
 } # /rtemis::desc_preprocessing_decomposition
 
 
+# %% desc_survival_metrics ----
+# Both metrics of a survival model, the integrated Brier score first: it
+# assesses the survival probabilities, and the concordance the order of the
+# cases. `training` and `test` are single-row tables of metrics; `test` is NULL
+# for a model without a test set. The text ends without a period.
+desc_survival_metrics <- function(training, test = NULL, prefix = "") {
+  one <- function(metric, label) {
+    paste0(
+      "the ",
+      prefix,
+      label,
+      " was ",
+      ddSci(training[[metric]]),
+      " on the training set",
+      if (!is.null(test)) {
+        paste0(" and ", ddSci(test[[metric]]), " on the test set")
+      }
+    )
+  }
+  text <- paste0(
+    one("integrated_brier_score", "integrated Brier score"),
+    if (is.null(test)) " and " else ", and ",
+    one("concordance", "concordance index")
+  )
+  sub("^the", "The", text)
+} # /rtemis::desc_survival_metrics
+
+
 # %% desc.Supervised ----
 method(desc, Supervised) <- function(x) {
   type <- x@type
@@ -1519,22 +1547,15 @@ method(desc, Supervised) <- function(x) {
       out <- paste0(out, ".")
     }
   } else if (type == "Survival") {
-    out <- paste(
+    out <- paste0(
       out,
-      "The concordance index was",
-      ddSci(x@metrics_training[["concordance"]]),
-      "on the training set"
+      " ",
+      desc_survival_metrics(
+        x@metrics_training@metrics,
+        if (!is.null(x@metrics_test)) x@metrics_test@metrics
+      ),
+      "."
     )
-    if (!is.null(x@metrics_test)) {
-      out <- paste(
-        out,
-        "and",
-        ddSci(x@metrics_test[["concordance"]]),
-        "on the test set."
-      )
-    } else {
-      out <- paste0(out, ".")
-    }
   } else if (type == "Regression") {
     out <- paste(
       out,
@@ -3444,11 +3465,12 @@ method(desc, SupervisedRes) <- function(x, metric = NULL) {
   } else if (type == "Survival") {
     out <- paste(
       out,
-      "The mean concordance index was",
-      ddSci(x@metrics_training@mean_metrics[["concordance"]]),
-      "on the training set and",
-      ddSci(x@metrics_test@mean_metrics[["concordance"]]),
-      "on the test set across "
+      desc_survival_metrics(
+        x@metrics_training@mean_metrics,
+        x@metrics_test@mean_metrics,
+        prefix = "mean "
+      ),
+      "across "
     )
   } else if (type == "Regression") {
     out <- paste(
@@ -4535,11 +4557,12 @@ method(session_timeline, SupervisedRes) <- model_session_timeline
 
 
 # %% DESCRIBED_METRIC ----
-# Metric that ranks a list of models in their description, by task.
+# Metric that ranks a list of models in their description, and that
+# `plot_metric()` draws by default, by task.
 DESCRIBED_METRIC <- list(
   Classification = "balanced_accuracy",
   Regression = "rsq",
-  Survival = "concordance"
+  Survival = "integrated_brier_score"
 )
 
 
@@ -4547,7 +4570,7 @@ DESCRIBED_METRIC <- list(
 #' Describe multiple Supervised or SupervisedRes objects
 #'
 #' @param x List of `Supervised` or `SupervisedRes` objects.
-#' @param metric Character: Metric to use for description. If NULL, uses "balanced_accuracy" for Classification, "concordance" for Survival, and "rsq" for Regression.
+#' @param metric Character: Metric to use for description. If NULL, uses "balanced_accuracy" for Classification, "integrated_brier_score" for Survival, and "rsq" for Regression.
 #' @param decimal_places Integer: Number of decimal places to round metrics to.
 #' @param output_type Character {"ansi", "html", or "plain"}: Output type.
 #'
@@ -4622,10 +4645,7 @@ method(desc, class_list) <- function(
       ".\n"
     )
     # 2. Get metric
-    if (is.null(metric)) {
-      metric <- DESCRIBED_METRIC[[suptype]]
-    }
-    metricv <- sapply(x, function(m) m@metrics_test@mean_metrics[[metric]])
+    test_metric <- function(m, metric) m@metrics_test@mean_metrics[[metric]]
   } # /SupervisedRes
   if (type == "Supervised") {
     # 1. Report names of algorithms used.
@@ -4636,22 +4656,27 @@ method(desc, class_list) <- function(
       ".\n"
     )
     # 2. Get metric
-    if (is.null(metric)) {
-      metric <- DESCRIBED_METRIC[[suptype]]
-    }
-    if (suptype == "Classification") {
-      # Classification
-      metricv <- sapply(x, function(m) {
+    test_metric <- function(m, metric) {
+      if (suptype == "Classification") {
         m@metrics_test@metrics[["overall"]][[metric]]
-      })
-    } else {
-      # Regression
-      metricv <- sapply(x, function(m) m@metrics_test@metrics[[metric]])
+      } else {
+        m@metrics_test@metrics[[metric]]
+      }
     }
   } # /rtemis::Supervised
+  # Survival models are ranked by the first of their two metrics, and the second
+  # is stated beside it.
+  also <- if (is.null(metric) && suptype == "Survival") "concordance"
+  metric <- metric %||% DESCRIBED_METRIC[[suptype]]
+  metricv <- sapply(x, test_metric, metric)
 
   # 3. Report mean metric across all models, sorting by performance
-  metric_sorted <- sort(metricv, decreasing = TRUE)
+  ranked <- order(
+    metricv,
+    decreasing = metric %in% MAXIMIZED_METRICS,
+    na.last = NA
+  )
+  metric_sorted <- metricv[ranked]
   # => Get ties at specified decimal_places
   out <- paste0(
     out,
@@ -4672,6 +4697,17 @@ method(desc, class_list) <- function(
     oxfordcomma(ddSci(metric_sorted[-1], decimal_places = decimal_places)),
     " respectively."
   )
+  if (!is.null(also)) {
+    also_values <- sapply(x, test_metric, also)[ranked]
+    out <- paste0(
+      out,
+      " In the same order, their test-set ",
+      also,
+      " was ",
+      oxfordcomma(ddSci(also_values, decimal_places = decimal_places)),
+      "."
+    )
+  }
   out
 } # /rtemis::desc.list
 
@@ -4684,7 +4720,7 @@ method(desc, class_list) <- function(
 #'
 #' @details
 #' Extra arguments:
-#' - `metric`: Character: Metric to use for description. If NULL, uses "balanced_accuracy" for Classification, "concordance" for Survival, and "rsq" for Regression.
+#' - `metric`: Character: Metric to use for description. If NULL, uses "balanced_accuracy" for Classification, "integrated_brier_score" for Survival, and "rsq" for Regression.
 #' - `decimal_places`: Integer: Number of decimal places to round metrics to.
 #' - `output_type`: Character {"ansi", "html", or "plain"}: Output type.
 #'

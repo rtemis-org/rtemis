@@ -4,7 +4,7 @@
 - `predict()` on a survival model returns a `SurvivalPrediction` with a risk score, a median time to event, and survival probabilities at `times`; printing it states how the algorithm obtained each part.
 - GLMNET, CART, and Ranger train survival models. `setup_AFT()` adds accelerated failure time models through 'survival', which predict the time to event directly.
 - `setup_XGBoost()` adds XGBoost for classification, regression, and survival, the last as an accelerated failure time model.
-- `survival_metrics()` returns the concordance and the integrated Brier score of a survival prediction.
+- `survival_metrics()` returns the integrated Brier score and the concordance of a survival prediction.
 - The `outcome` of `setup_SuperConfig()` and `setup_SuperConfigLive()` takes the output of `setup_SurvivalOutcome()`, which names the time and event columns.
 - A config is refused when `weights` names the outcome column, when `features` or `weights` names a column of a survival outcome, or when `positive_class` is set for one.
 - `predict()` refuses a predictor whose type (numeric or factor) differs from the training data, for every algorithm: text for a numeric column or for a factor is an error that names the column.
@@ -19,6 +19,7 @@
 - `predict()` on a Ranger or BART model reports the cases whose factor level is absent from training, as one-hot encoding does.
 - `get_predictions(calibrated = TRUE)` returns the calibrated predictions of a resampled classification, and its calibrated confusion matrices are counted from them.
 - `writeup()` writes lists of three or more items with a serial comma.
+- `describe()` on a list of models ranks them in the direction of the metric: the lowest value first for an error such as `mse`.
 - 'survival' is imported.
 - The record of a run trained from a config states the `outcome`, `features`, and `weights` columns the config names.
 

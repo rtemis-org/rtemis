@@ -7,7 +7,7 @@
 #' S7 generic for `SupervisedRes` results. Uses recorded per-resample metrics in
 #' `resample_ids` order; list names do not change that producer contract.
 #' The default metric is `balanced_accuracy` for classification, `rsq` for
-#' regression, and `concordance` for survival. Classification selects overall metrics, not per-class scores.
+#' regression, and `integrated_brier_score` for survival. Classification selects overall metrics, not per-class scores.
 #'
 #' All available training and test reports are selected by default. An
 #' explicitly requested unavailable report is an error. Missing metric values
@@ -60,13 +60,7 @@ extract_metric_plot_data <- function(x, what = "all", metric = NULL) {
     what <- c("training", "test")
   }
   classification <- identical(x@type, "Classification")
-  metric <- metric %||%
-    switch(
-      x@type,
-      Classification = "balanced_accuracy",
-      Survival = "concordance",
-      "rsq"
-    )
+  metric <- metric %||% DESCRIBED_METRIC[[x@type]]
   check_character_scalar(metric)
   ids <- x@resample_ids
   if (!length(ids) || anyNA(ids) || any(!nzchar(ids)) || anyDuplicated(ids)) {
