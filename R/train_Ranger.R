@@ -181,6 +181,12 @@ method(predict_super, class_ranger) <- function(
 ) {
   check_inherits(model, "ranger")
   check_inherits(newdata, "data.frame")
+  report_unseen_to_model(
+    newdata,
+    model[["forest"]][["covariate.levels"]],
+    "Ranger",
+    verbosity
+  )
 
   # Predict ----
   # `ranger::predict()` draws its C++ seed from the R stream when none is
@@ -257,6 +263,12 @@ method(survival_super, class_ranger) <- function(
   execution_config = NULL,
   verbosity = 0L
 ) {
+  report_unseen_to_model(
+    newdata,
+    model[["forest"]][["covariate.levels"]],
+    "Ranger",
+    verbosity
+  )
   # As in `predict_super()`: the caller's RNG state is preserved.
   predicted <- with_preserved_rng(
     predict(

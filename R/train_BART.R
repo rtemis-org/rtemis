@@ -210,6 +210,12 @@ method(predict_super, class_bartmodel) <- function(
   execution_config = NULL,
   verbosity = 0L
 ) {
+  report_unseen_to_model(
+    newdata,
+    model[["train_set_metadata"]][["unordered_unique_levels"]],
+    "BART",
+    verbosity
+  )
   # `scale = "probability"` returns P(y == 1), which training coded as the
   # second factor level -- the probability rtemis expects for binary outcomes.
   predict(

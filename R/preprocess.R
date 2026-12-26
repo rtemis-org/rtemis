@@ -1557,6 +1557,53 @@ report_unseen_levels <- function(n_unseen) {
 } # /rtemis::report_unseen_levels
 
 
+# %% report_unseen_to_model ----
+#' Report the cases with factor levels a model was not trained on
+#'
+#' For a learner whose backend reads factors itself and predicts a case with an
+#' unseen level without a condition.
+#'
+#' @param newdata tabular data: Features, as passed to the backend.
+#' @param factor_levels Named list: Training levels of each factor feature.
+#' @param algorithm Character: Algorithm name, used in the message.
+#' @param verbosity Integer: Verbosity level.
+#'
+#' @return `NULL`, invisibly. Called for its console output.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+report_unseen_to_model <- function(
+  newdata,
+  factor_levels,
+  algorithm,
+  verbosity = 1L
+) {
+  if (verbosity < 1L) {
+    return(invisible(NULL))
+  }
+  factor_levels <- factor_levels[lengths(factor_levels) > 0L]
+  for (feature in intersect(names(newdata), names(factor_levels))) {
+    x <- newdata[[feature]]
+    n_unseen <- sum(
+      !is.na(x) & !as.character(x) %in% factor_levels[[feature]]
+    )
+    if (n_unseen > 0L) {
+      msg0(
+        "Feature '",
+        feature,
+        "': ",
+        algorithm,
+        " predicts ",
+        singorplu(n_unseen, "case"),
+        " with unseen levels, which no split was trained on..."
+      )
+    }
+  }
+  invisible(NULL)
+} # /rtemis::report_unseen_to_model
+
+
 # %% one_hot ----
 #' @name one_hot
 #'

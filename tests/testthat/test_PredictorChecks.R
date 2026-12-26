@@ -212,6 +212,30 @@ test_that("GLMNET reads a factor by its labels", {
 })
 
 
+test_that("Ranger and BART report cases with unseen levels", {
+  skip_if_not_installed("ranger")
+  unknown <- new
+  levels(unknown[["g"]])[[1L]] <- "q"
+  n_unseen <- sum(unknown[["g"]] == "q")
+  reported <- paste0("Feature 'g': .* ", n_unseen, " cases? with unseen levels")
+  models <- list(
+    fit(setup_Ranger(num_trees = 10L)),
+    fit(setup_Ranger(num_trees = 10L), survival_dat)
+  )
+  if (requireNamespace("stochtree", quietly = TRUE)) {
+    models <- c(
+      models,
+      list(fit(setup_BART(num_gfr = 2L, num_burnin = 0L, num_mcmc = 5L)))
+    )
+  }
+  for (model in models) {
+    expect_message(predict(model, unknown, verbosity = 1L), reported)
+    expect_no_message(predict(model, unknown, verbosity = 0L))
+    expect_no_message(predict(model, new, verbosity = 1L))
+  }
+})
+
+
 test_that("GLMNET predictions equal those of a design built by hand", {
   design <- function(x) {
     cbind(

@@ -16,6 +16,7 @@
 - `conformal()` refuses a calibration case without an outcome or a prediction.
 - `train()` refuses a constant numeric predictor for MLP and TabNet, which standardize it, and names the column.
 - `train()` refuses a predictor of class `integer64`, which backends read as other numbers.
+- `predict()` on a Ranger or BART model reports the cases whose factor level is absent from training, as one-hot encoding does.
 - 'survival' is imported.
 - The record of a run trained from a config states the `outcome`, `features`, and `weights` columns the config names.
 
