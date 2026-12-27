@@ -335,7 +335,7 @@ supervised_multiclass <- c(
 # to compute, which is the opposite of `varimp_super()`'s arrangement.
 #
 # `exact` is NA where exactness is a property of the *fitted* model rather than
-# of the algorithm: SPLS, LinearSVM and GAM have a single additive map only for
+# of the algorithm: SPLS, LinearSVM, and GAM have a single additive map only for
 # a regression or binary fit -- a multiclass one is scores identified up to a
 # constant, one-vs-one voting, and one linear predictor per non-reference
 # class, respectively; and MARS and HAL are additive
@@ -577,7 +577,7 @@ explanation_methods <- function(algorithm = NULL) {
 # makes an algorithm usable as a calibration map: a map that reorders scores
 # changes the ranking of the predictions and so changes AUC. `calibrate()`
 # accepts any `Hyperparameters` object, because it trains one like any other
-# model, but only these carry that guarantee. The first is the default.
+# model, but only these carry that guarantee.
 calibration_algorithms <- c(
   "Isotonic",
   "LogisticCalibration",

@@ -2,32 +2,27 @@
 # ::rtemis::
 # 2025- EDG rtemis.org
 
-# %% calibration_hyperparameters ----
-#' Resolve the requested calibrator
+# %% check_calibration_hyperparameters ----
+#' Check the requested calibrator
 #'
-#' NULL means the caller expressed no preference and gets the default
-#' calibrator of the task. Any `Hyperparameters` object is accepted, but only a
-#' monotonic algorithm keeps the ranking of the cases -- see
-#' `calibration_algorithms`.
+#' Any `Hyperparameters` object is accepted, but only a monotonic algorithm
+#' keeps the ranking of the cases -- see `calibration_algorithms`.
 #'
 #' Inverse frequency weighting is refused: it fits the calibrator to other class
 #' frequencies than those of the calibration cases, which are what a calibrated
 #' probability states.
 #'
-#' @param hyperparameters Optional `Hyperparameters` object.
-#' @param type Character \{"Classification", "Survival"\}: Task of the model to
-#' calibrate.
+#' @param hyperparameters Optional `Hyperparameters` object. NULL requests the
+#' default calibrator, which `default_calibrator()` chooses.
 #'
-#' @return `Hyperparameters` object.
+#' @return `hyperparameters`, invisibly.
 #'
 #' @author EDG
 #' @keywords internal
 #' @noRd
-calibration_hyperparameters <- function(hyperparameters, type) {
+check_calibration_hyperparameters <- function(hyperparameters) {
   if (is.null(hyperparameters)) {
-    return(get_default_hyperparameters(
-      if (type == "Survival") "AFT" else calibration_algorithms[[1L]]
-    ))
+    return(invisible(NULL))
   }
   if (is.data.frame(hyperparameters)) {
     rtemis.core::abort(
@@ -44,8 +39,43 @@ calibration_hyperparameters <- function(hyperparameters, type) {
       class = c("rtemis_value_error", "rtemis_input_error")
     )
   }
-  hyperparameters
-} # /rtemis::calibration_hyperparameters
+  invisible(hyperparameters)
+} # /rtemis::check_calibration_hyperparameters
+
+
+# %% ISOTONIC_MIN_CASES ----
+# Number of calibration cases from which isotonic regression is the default
+# calibrator of a classification. With fewer, the two parameters of logistic
+# calibration give a lower Brier score and log loss than the many steps of
+# isotonic regression (`data-raw/benchmark_calibrators.R`).
+ISOTONIC_MIN_CASES <- 1000L
+
+
+# %% default_calibrator ----
+#' Default calibrator of a task
+#'
+#' @param type Character \{"Classification", "Survival"\}: Task of the model to
+#' calibrate.
+#' @param n_cases Integer: Number of calibration cases. For a resampled model,
+#' the number of its smallest test set, so that all its models are calibrated by
+#' one algorithm.
+#'
+#' @return `Hyperparameters` object.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+default_calibrator <- function(type, n_cases) {
+  get_default_hyperparameters(
+    if (type == "Survival") {
+      "AFT"
+    } else if (n_cases < ISOTONIC_MIN_CASES) {
+      "LogisticCalibration"
+    } else {
+      "Isotonic"
+    }
+  )
+} # /rtemis::default_calibrator
 
 
 # %% calibration_execution ----
@@ -334,7 +364,8 @@ calibration_frame <- function(x, scores, y) {
 #' where `calibration` is NULL.
 #' @param y Optional Factor: Outcomes that go with `scores`.
 #' @param y_name Character: Name of `y` in messages, in backticks.
-#' @param hyperparameters `Hyperparameters` object.
+#' @param hyperparameters Optional `Hyperparameters` object. NULL uses
+#' `default_calibrator()`.
 #' @param execution_config Optional `ExecutionConfig` object.
 #' @param verbosity Integer: Verbosity level.
 #'
@@ -349,7 +380,7 @@ calibrate_model <- function(
   scores = NULL,
   y = NULL,
   y_name = "`true_labels`",
-  hyperparameters,
+  hyperparameters = NULL,
   execution_config = NULL,
   verbosity = 1L
 ) {
@@ -383,6 +414,8 @@ calibrate_model <- function(
       class = c("rtemis_value_error", "rtemis_input_error")
     )
   }
+  hyperparameters <- hyperparameters %||%
+    default_calibrator(x@type, n_cases = length(y))
   on_test <- is_stored_sample(x, "test", scores, y)
   dat_test <- if (!on_test && !is.null(x@y_test)) {
     calibration_frame(x, calibration_scores(x, "test"), x@y_test)
@@ -433,7 +466,8 @@ calibrate_model <- function(
 #'
 #' @param x `ClassificationRes` or `SurvivalRes` object.
 #' @param calibration Must be NULL.
-#' @param hyperparameters `Hyperparameters` object.
+#' @param hyperparameters Optional `Hyperparameters` object. NULL uses
+#' `default_calibrator()`.
 #' @param resampler_config `ResamplerConfig` object.
 #' @param execution_config Optional `ExecutionConfig` object.
 #' @param train_verbosity Integer: Verbosity level of the calibrators' training.
@@ -447,7 +481,7 @@ calibrate_model <- function(
 calibrate_resampled <- function(
   x,
   calibration = NULL,
-  hyperparameters,
+  hyperparameters = NULL,
   resampler_config,
   execution_config = NULL,
   train_verbosity = 0L,
@@ -462,6 +496,11 @@ calibrate_resampled <- function(
   }
   execution_config <- calibration_execution(execution_config)
   check_is_S7(resampler_config, ResamplerConfig)
+  hyperparameters <- hyperparameters %||%
+    default_calibrator(
+      x@type,
+      n_cases = min(vapply(x@models, function(mod) length(mod@y_test), 1L))
+    )
   verbosity <- clean_int(verbosity)
   if (verbosity > 0L) {
     msg(
@@ -518,7 +557,7 @@ method(calibrate, Classification) <- function(
   true_labels = NULL
 ) {
   check_calibration_model(x, ...)
-  hyperparameters <- calibration_hyperparameters(hyperparameters, x@type)
+  check_calibration_hyperparameters(hyperparameters)
   pair <- !is.null(predicted_probabilities) || !is.null(true_labels)
   if (is.null(calibration) != pair) {
     rtemis.core::abort(
@@ -602,7 +641,7 @@ method(calibrate, Survival) <- function(
   ...
 ) {
   check_calibration_model(x, ...)
-  hyperparameters <- calibration_hyperparameters(hyperparameters, x@type)
+  check_calibration_hyperparameters(hyperparameters)
   if (is.null(calibration)) {
     rtemis.core::abort(
       "`calibration` must be a data set with the predictors and the survival ",
@@ -632,10 +671,11 @@ method(calibrate, ClassificationRes) <- function(
   train_verbosity = 0L
 ) {
   check_calibration_model(x, ...)
+  check_calibration_hyperparameters(hyperparameters)
   calibrate_resampled(
     x,
     calibration = calibration,
-    hyperparameters = calibration_hyperparameters(hyperparameters, x@type),
+    hyperparameters = hyperparameters,
     resampler_config = resampler_config,
     execution_config = execution_config,
     train_verbosity = train_verbosity,
@@ -656,10 +696,11 @@ method(calibrate, SurvivalRes) <- function(
   train_verbosity = 0L
 ) {
   check_calibration_model(x, ...)
+  check_calibration_hyperparameters(hyperparameters)
   calibrate_resampled(
     x,
     calibration = calibration,
-    hyperparameters = calibration_hyperparameters(hyperparameters, x@type),
+    hyperparameters = hyperparameters,
     resampler_config = resampler_config,
     execution_config = execution_config,
     train_verbosity = train_verbosity,

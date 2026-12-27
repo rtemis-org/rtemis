@@ -3089,7 +3089,7 @@ MonotonicHALHyperparameters <- schema_class(
 #' The intended use is probability calibration, where the single feature is a
 #' classifier's score. A non-decreasing calibration map preserves the ranking
 #' of scores, and so AUC. Pass it to [calibrate] to use it instead of the
-#' default calibrator, [setup_Isotonic].
+#' default calibrator.
 #'
 #' Relative to `Isotonic`, which is another monotonic calibrator, this fits on
 #' the logit scale, so it does not saturate at 0 and 1 as the boundary bins of
@@ -6223,7 +6223,7 @@ MLPHyperparameters <- schema_class(
       seed = prop_integer(
         NULL,
         nullable = TRUE,
-        description = "Random seed for weight initialization, dropout and batch shuffling. Unset leaves them drawn from the ambient RNG."
+        description = "Random seed for weight initialization, dropout, and batch shuffling. Unset leaves them drawn from the ambient RNG."
       ),
       num_workers = prop_integer(
         0L,
@@ -6273,7 +6273,7 @@ MLPHyperparameters <- schema_class(
 #' Setup hyperparameters for MLP (Multilayer Perceptron) training.
 #'
 #' A fully connected feedforward network built and trained with `torch`, for
-#' regression, binary and multiclass classification.
+#' regression and for binary and multiclass classification.
 #'
 #' **Architecture.** Give the hidden layers directly with `hidden_units` --
 #' `c(256L, 128L, 64L)` is three layers of those widths -- or leave it NULL and
@@ -6352,7 +6352,7 @@ MLPHyperparameters <- schema_class(
 #' @param lr (Tunable) Numeric (0, Inf): Learning rate.
 #' @param beta1 Optional Numeric [0, 1): Exponential decay rate of the first moment estimate. Applies to the adam and adamw optimizers.
 #' @param beta2 Optional Numeric [0, 1): Exponential decay rate of the second moment estimate. Applies to the adam and adamw optimizers.
-#' @param eps Optional Numeric (0, Inf): Term added to the denominator for numerical stability. Applies to the adam, adamw and rmsprop optimizers.
+#' @param eps Optional Numeric (0, Inf): Term added to the denominator for numerical stability. Applies to the adam, adamw, and rmsprop optimizers.
 #' @param momentum Optional Numeric [0, Inf): Momentum factor. Applies to the sgd and rmsprop optimizers.
 #' @param lr_scheduler Optional Character \{"step", "cosine_annealing", "one_cycle", "reduce_on_plateau"\}: Learning-rate schedule. NULL holds the learning rate fixed.
 #' @param batch_size (Tunable) Integer [1, Inf): Cases per optimization step.
@@ -6360,7 +6360,7 @@ MLPHyperparameters <- schema_class(
 #' @param patience Integer [1, Inf): Epochs without validation improvement before stopping early.
 #' @param max_grad_norm (Tunable) Optional Numeric (0, Inf): Clip the gradient norm to this value before each step. NULL does not clip.
 #' @param loss Optional Character \{"mse", "l1", "smooth_l1", "cross_entropy"\}: Training objective. NULL sets it from the outcome type.
-#' @param seed Optional Integer: Random seed for weight initialization, dropout and batch shuffling.
+#' @param seed Optional Integer: Random seed for weight initialization, dropout, and batch shuffling.
 #' @param num_workers Integer [0, Inf): Subprocesses used to load batches.
 #' @param drop_last Logical: If TRUE, drop the last incomplete batch of each training epoch.
 #' @param ifw (Tunable) Logical: If TRUE, use Inverse Frequency Weighting in classification.

@@ -49,7 +49,7 @@ classification is not supported.
 The intended use is probability calibration, where the single feature is a
 classifier's score. A non-decreasing calibration map preserves the ranking
 of scores, and so AUC. Pass it to \link{calibrate} to use it instead of the
-default calibrator, \link{setup_Isotonic}.
+default calibrator.
 
 Relative to \code{Isotonic}, which is another monotonic calibrator, this fits on
 the logit scale, so it does not saturate at 0 and 1 as the boundary bins of

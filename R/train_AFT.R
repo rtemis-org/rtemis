@@ -41,6 +41,7 @@ method(train_, AFTHyperparameters) <- function(
   # Data ----
   check_supervised(x = x, allow_missing = FALSE, verbosity = verbosity)
   y <- outcome(x)
+  check_model_matrix_names(features(x))
   x <- as.data.frame(x)
   x[[NCOL(x)]] <- as_Surv(y)
 

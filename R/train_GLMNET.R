@@ -40,6 +40,7 @@ glmnet_design_matrix <- function(x, coding = NULL) {
     frame,
     contrasts.arg = coding[["contrasts"]]
   )
+  check_expanded_names(colnames(design))
   structure(
     design[, -1L, drop = FALSE],
     coding = list(
@@ -69,6 +70,99 @@ fit_by_name <- function(fun, args) {
   symbols <- lapply(stats::setNames(nm = names(args)), as.name)
   eval(as.call(c(fun, symbols)), list2env(args, parent = baseenv()))
 } # /rtemis::fit_by_name
+
+
+# %% glmnet_at_lambda ----
+#' Fit glmnet at one penalty
+#'
+#' A coordinate descent that starts from zero coefficients can diverge at a
+#' small penalty, and glmnet then returns a model without predictors. Starting
+#' from the solution of the next larger penalty converges, so such a fit is
+#' repeated along the path of larger penalties, of which the last solution is
+#' kept.
+#'
+#' @param fit_args Named list: Arguments of `glmnet::glmnet()` except `lambda`.
+#' @param lambda Numeric scalar: Penalty.
+#'
+#' @return `glmnet` object with one solution, at `lambda`.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+glmnet_at_lambda <- function(fit_args, lambda) {
+  # The outcome of the fit is read from the model, and a failure raises an
+  # error. Any other warning of glmnet reaches the user.
+  fit <- function(lambda) {
+    withCallingHandlers(
+      fit_by_name(
+        quote(glmnet::glmnet),
+        c(fit_args, if (!is.null(lambda)) list(lambda = lambda))
+      ),
+      warning = function(w) {
+        if (
+          grepl(
+            "Convergence for|empty model has been returned",
+            conditionMessage(w)
+          )
+        ) {
+          invokeRestart("muffleWarning")
+        }
+      }
+    )
+  }
+  reached <- function(model) {
+    length(model[["lambda"]]) > 0L &&
+      isTRUE(all.equal(min(model[["lambda"]]), lambda))
+  }
+  model <- fit(lambda)
+  check_inherits(model, "glmnet")
+  if (model[["jerr"]] == 0L && reached(model)) {
+    return(model)
+  }
+  path <- fit(NULL)[["lambda"]]
+  model <- fit(c(path[path > lambda], lambda))
+  if (model[["jerr"]] != 0L || !reached(model)) {
+    rtemis.core::abort(
+      "GLMNET did not converge at `lambda` = ",
+      format(lambda),
+      ".\nUse a larger `lambda`, or let `lambda = NULL` choose one.",
+      class = "rtemis_runtime_error"
+    )
+  }
+  last_glmnet_solution(model)
+} # /rtemis::glmnet_at_lambda
+
+
+# %% last_glmnet_solution ----
+#' Keep the last solution of a glmnet path
+#'
+#' @param model `glmnet` object.
+#'
+#' @return `glmnet` object with the solution at the smallest penalty.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+last_glmnet_solution <- function(model) {
+  k <- length(model[["lambda"]])
+  last_column <- function(m) m[, k, drop = FALSE]
+  for (part in intersect(c("lambda", "df", "dev.ratio"), names(model))) {
+    model[[part]] <- model[[part]][k]
+  }
+  # A multinomial fit has one coefficient matrix and one intercept row per class.
+  if (is.list(model[["beta"]])) {
+    model[["beta"]] <- lapply(model[["beta"]], last_column)
+    model[["a0"]] <- last_column(model[["a0"]])
+    model[["dfmat"]] <- last_column(model[["dfmat"]])
+  } else {
+    model[["beta"]] <- last_column(model[["beta"]])
+    if (!is.null(model[["a0"]])) {
+      model[["a0"]] <- model[["a0"]][k]
+    }
+  }
+  model[["dim"]][[2L]] <- 1L
+  model
+} # /rtemis::last_glmnet_solution
 
 
 # %% validate_hyperparameters.GLMNETHyperparameters ----
@@ -233,9 +327,7 @@ method(train_, GLMNETHyperparameters) <- function(
     model <- fit_by_name(quote(glmnet::cv.glmnet), fit_args)
     check_inherits(model, "cv.glmnet")
   } else {
-    fit_args[["lambda"]] <- hyperparameters[["lambda"]]
-    model <- fit_by_name(quote(glmnet::glmnet), fit_args)
-    check_inherits(model, "glmnet")
+    model <- glmnet_at_lambda(fit_args, hyperparameters[["lambda"]])
   }
   model[["rtemis_coding"]] <- coding
   if (type == "Survival") {

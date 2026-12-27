@@ -21,6 +21,9 @@
 - `calibrate()` takes the calibration cases as a data set, `calibration`, and predicts them itself. `predicted_probabilities` with `true_labels` remains for binary classification.
 - `calibrate()` supports survival models: it fits a survival model, `setup_AFT()` by default, on the risk scores of the calibration cases.
 - `setup_LogisticCalibration()` adds a calibrator of a binary classification that fits a shift and a slope on the log-odds of the predicted probability.
+- `calibrate()` uses logistic calibration by default for a classification with fewer than 1,000 calibration cases, and isotonic regression from 1,000 on.
+- GLMNET with a given `lambda` is fitted along a path of larger penalties where the direct fit does not converge, and raises an error where the path does not converge either.
+- `train()`, `preprocess()`, and `dt_set_one_hot()` refuse a factor whose expanded columns share a name with another predictor, such as a factor `x1` with a level `0` beside `x10`.
 - `calibrate()` refuses the training set of the model, a calibrated model, an outcome with more than two classes, calibration cases of one class or without an event, labels with other levels than the training outcome or of another length than the probabilities, a calibrator with `ifw = TRUE`, and unknown arguments.
 - A classification calibrated on its own test set has no calibrated test results, since those cases cannot assess the calibrator.
 - Calibrated metrics of a resampled classification are computed once per outer resample, over the cases its uncalibrated metrics describe.

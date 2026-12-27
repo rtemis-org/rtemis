@@ -41,6 +41,8 @@ method(train_, GLMHyperparameters) <- function(
     weights <- rep(1, NROW(x))
   }
 
+  check_model_matrix_names(features(x))
+
   type <- supervised_type(x)
   if (type == "Classification") {
     n_classes <- nlevels(outcome(x))

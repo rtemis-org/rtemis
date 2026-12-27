@@ -58,7 +58,7 @@ layer of the encoder, input side first.}
 
 \item{beta2}{Optional Numeric [0, 1): Exponential decay rate of the second moment estimate. Applies to the adam and adamw optimizers.}
 
-\item{eps}{Optional Numeric (0, Inf): Term added to the denominator for numerical stability. Applies to the adam, adamw and rmsprop optimizers.}
+\item{eps}{Optional Numeric (0, Inf): Term added to the denominator for numerical stability. Applies to the adam, adamw, and rmsprop optimizers.}
 
 \item{momentum}{Optional Numeric [0, Inf): Momentum factor. Applies to the sgd and rmsprop optimizers.}
 

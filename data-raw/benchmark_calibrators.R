@@ -2,25 +2,141 @@
 # ::rtemis::
 # 2026- EDG rtemis.org
 
-# Compares the calibrators `calibrate()` accepts: Isotonic, which is the
-# default, against MonotonicHAL. This is the evidence for that choice, so rerun
-# it before changing the default.
+# Compares isotonic regression with logistic calibration on public data sets, by
+# the number of calibration cases. `ISOTONIC_MIN_CASES`, the number of cases
+# from which `calibrate()` uses isotonic regression by default, comes from this
+# comparison.
 #
-# The comparison is made at the score level: each problem yields a vector of
-# uncalibrated positive-class scores and the matching labels, split into a
-# calibration set and an evaluation set. That isolates the calibration map from
-# the base classifier's own variance, which is what is being compared.
+# Each split of a data set gives 2,000 training cases, nested calibration sets
+# of 40 to 5,000 cases, and up to 20,000 evaluation cases, with no case in two of
+# them. The base models are calibrated on their predictions of the calibration
+# cases and assessed on the evaluation cases. A base model that predicts one
+# value for every case holds no information on calibrators and is left out.
 #
-# Run with: Rscript data-raw/benchmark_calibrators.R
+# Run with: Rscript data-raw/benchmark_calibrators.R <directory> [splits] [ids]
+#   directory  Keeps the downloaded data sets and one table of results for each.
+#              A data set with a table is not run again.
+#   splits     Number of splits of each data set, 20 by default.
+#   ids        OpenML ids separated by commas, all of `DATA_SETS` by default.
+# The full run takes about an hour in one process. Processes with different
+# `ids` and one directory share the work; a last call without `ids` prints the
+# comparison of all tables.
 
-suppressMessages(library(rtemis))
+suppressMessages(devtools::load_all(quiet = TRUE))
 suppressMessages(library(data.table))
+setDTthreads(1L)
 
-N_REPLICATES <- 10L
-CAL_SIZES <- c(100L, 500L, 2000L)
-EVAL_SIZE <- 4000L
-EPS <- 1e-15
-N_ECE_BINS <- 10L
+# Binary outcome, more than 12,000 cases.
+DATA_SETS <- c(
+  179L,
+  821L,
+  846L,
+  977L,
+  1040L,
+  1046L,
+  1120L,
+  1217L,
+  1461L,
+  1486L,
+  23512L,
+  41150L,
+  42477L,
+  43439L,
+  43890L,
+  43903L,
+  45060L,
+  45547L,
+  45558L,
+  46841L,
+  46920L
+)
+N_TRAINING <- 2000L
+CALIBRATION_SIZES <- c(40L, 100L, 200L, 500L, 1000L, 2000L, 5000L)
+MAX_EVALUATION <- 20000L
+MAX_LEVELS <- 30L
+MODELS <- list(
+  GLMNET = function() setup_GLMNET(lambda = 0.001),
+  CART = function() setup_CART(),
+  Ranger = function() setup_Ranger(num_trees = 200L),
+  LightGBM = function() setup_LightGBM(force_nrounds = 100L)
+)
+CALIBRATORS <- list(
+  Isotonic = setup_Isotonic,
+  LogisticCalibration = setup_LogisticCalibration
+)
+
+arguments <- commandArgs(trailingOnly = TRUE)
+if (length(arguments) == 0L) {
+  stop("The first argument must be a directory for the data and the results.")
+}
+directory <- arguments[[1L]]
+n_splits <- if (length(arguments) > 1L) as.integer(arguments[[2L]]) else 20L
+ids <- if (length(arguments) > 2L) {
+  as.integer(strsplit(arguments[[3L]], ",", fixed = TRUE)[[1L]])
+} else {
+  DATA_SETS
+}
+dir.create(directory, showWarnings = FALSE, recursive = TRUE)
+
+
+# %% Data ----
+
+# Predictors `x1`, `x2`, ... and the outcome `y`, whose second level "pos" is the
+# rarer class. Predictors with missing values, one value, or more than
+# `MAX_LEVELS` levels are dropped.
+read_data_set <- function(id) {
+  description_file <- file.path(directory, paste0(id, ".json"))
+  data_file <- file.path(directory, paste0(id, ".parquet"))
+  if (!file.exists(description_file)) {
+    url <- sprintf("https://www.openml.org/api/v1/json/data/%d", id)
+    download.file(url, description_file, quiet = TRUE)
+  }
+  description <- jsonlite::fromJSON(description_file)[["data_set_description"]]
+  if (!file.exists(data_file)) {
+    download.file(
+      description[["parquet_url"]],
+      data_file,
+      quiet = TRUE,
+      mode = "wb"
+    )
+  }
+  dat <- as.data.frame(arrow::read_parquet(data_file))
+  target <- description[["default_target_attribute"]]
+  y <- factor(as.character(dat[[target]]))
+  dropped <- c(
+    target,
+    description[["ignore_attribute"]],
+    description[["row_id_attribute"]]
+  )
+  x <- lapply(dat[setdiff(names(dat), dropped)], function(v) {
+    if (is.numeric(v)) as.numeric(v) else factor(as.character(v))
+  })
+  usable <- vapply(x, FUN.VALUE = logical(1L), function(v) {
+    n_values <- length(unique(v))
+    !anyNA(v) && n_values > 1L && (is.numeric(v) || n_values <= MAX_LEVELS)
+  })
+  x <- as.data.frame(x[usable])
+  names(x) <- paste0("x", seq_along(x), "_")
+  if (mean(y == levels(y)[[2L]]) > 0.5) {
+    y <- factor(y, levels = rev(levels(y)))
+  }
+  levels(y) <- c("neg", "pos")
+  data.frame(x, y = y)
+}
+
+
+# Factors keep the levels of the training cases, and a case with another level
+# takes the first of them. Predictors constant in the training cases are dropped.
+fit_levels <- function(dat, training) {
+  for (v in setdiff(names(which(vapply(dat, is.factor, TRUE))), "y")) {
+    present <- levels(droplevels(dat[[v]][training]))
+    values <- as.character(dat[[v]])
+    values[!values %in% present] <- present[[1L]]
+    dat[[v]] <- factor(values, levels = present)
+  }
+  varies <- vapply(dat[training, ], function(v) length(unique(v)) > 1L, TRUE)
+  dat[varies]
+}
 
 
 # %% Metrics ----
@@ -29,263 +145,125 @@ brier <- function(p, y) mean((p - y)^2)
 
 
 log_loss <- function(p, y) {
-  # A calibrator may return exact 0 and 1, which make the unclipped log loss
-  # infinite.
-  # Clipping keeps the table readable; `n_saturated` reports how often it bit.
-  pc <- pmin(pmax(p, EPS), 1 - EPS)
-  -mean(y * log(pc) + (1 - y) * log(1 - pc))
+  # A probability of exactly 0 or 1 makes the log loss infinite.
+  p <- pmin(pmax(p, 1e-15), 1 - 1e-15)
+  -mean(y * log(p) + (1 - y) * log1p(-p))
 }
-
-
-# Expected calibration error over equal-width bins.
-ece <- function(p, y, n_bins = N_ECE_BINS) {
-  bin <- cut(
-    p,
-    breaks = seq(0, 1, length.out = n_bins + 1L),
-    include.lowest = TRUE
-  )
-  parts <- vapply(
-    split(seq_along(p), bin),
-    function(idx) {
-      if (length(idx) == 0L) {
-        return(0)
-      }
-      length(idx) / length(p) * abs(mean(p[idx]) - mean(y[idx]))
-    },
-    numeric(1L)
-  )
-  sum(parts)
-}
-
-
-auc <- function(p, y) {
-  n1 <- sum(y == 1L)
-  n0 <- sum(y == 0L)
-  if (n1 == 0L || n0 == 0L) {
-    return(NA_real_)
-  }
-  r <- rank(p)
-  (sum(r[y == 1L]) - n1 * (n1 + 1) / 2) / (n1 * n0)
-}
-
-
-n_saturated <- function(p) sum(p <= 0 | p >= 1)
-
-
-# %% Problems ----
-# Each returns list(score = numeric, y = integer 0/1) of at least
-# max(CAL_SIZES) + EVAL_SIZE cases.
-
-# A base classifier's scores, deliberately distorted so they rank well but are
-# miscalibrated. `distort` maps a well-calibrated probability to a bad one.
-synthetic_problem <- function(n, distort, seed) {
-  set.seed(seed)
-  x1 <- rnorm(n)
-  x2 <- rnorm(n)
-  p_true <- plogis(1.2 * x1 + 0.8 * x2)
-  y <- rbinom(n, 1L, p_true)
-  list(score = pmin(pmax(distort(p_true), EPS), 1 - EPS), y = y)
-}
-
-
-# Scores from a real model fit on a real dataset, via a training split.
-model_problem <- function(dat, outcome_name, n_needed, seed) {
-  set.seed(seed)
-  dat <- dat[sample(nrow(dat)), , drop = FALSE]
-  n_train <- floor(nrow(dat) / 3)
-  train_idx <- seq_len(n_train)
-  mod <- train(
-    dat[train_idx, , drop = FALSE],
-    hyperparameters = setup_GLM(),
-    verbosity = 0L
-  )
-  rest <- dat[-train_idx, , drop = FALSE]
-  # Resample the held-out rows up to the size the benchmark needs.
-  idx <- sample(nrow(rest), n_needed, replace = TRUE)
-  rest <- rest[idx, , drop = FALSE]
-  score <- rtemis:::positive_prob(
-    predict(mod, rest[, setdiff(names(rest), outcome_name), drop = FALSE])
-  )
-  y <- as.integer(rest[[outcome_name]]) - 1L
-  list(score = pmin(pmax(score, EPS), 1 - EPS), y = y)
-}
-
-
-# Sepal measurements only: the petal ones separate the two species almost
-# perfectly, which makes the GLM diverge and leaves no miscalibration to fix.
-iris_binary <- function() {
-  d <- iris[51:150, c("Sepal.Length", "Sepal.Width", "Species")]
-  d[["Species"]] <- factor(d[["Species"]])
-  d
-}
-
-
-pima <- function() {
-  d <- rbind(MASS::Pima.tr, MASS::Pima.te)
-  d
-}
-
-
-PROBLEMS <- list(
-  list(
-    name = "synthetic-overconfident",
-    gen = function(n, seed) synthetic_problem(n, function(p) p^3, seed)
-  ),
-  list(
-    name = "synthetic-underconfident",
-    gen = function(n, seed) {
-      synthetic_problem(n, function(p) 0.5 + 0.35 * (2 * p - 1), seed)
-    }
-  ),
-  list(
-    name = "synthetic-logit-shift",
-    gen = function(n, seed) {
-      synthetic_problem(n, function(p) plogis(2.2 * qlogis(p) - 1.1), seed)
-    }
-  ),
-  list(
-    name = "iris-binary-GLM",
-    gen = function(n, seed) model_problem(iris_binary(), "Species", n, seed)
-  ),
-  list(
-    name = "pima-GLM",
-    gen = function(n, seed) model_problem(pima(), "type", n, seed)
-  )
-)
-
-
-CALIBRATORS <- list(
-  MonotonicHAL = function() setup_MonotonicHAL(),
-  Isotonic = function() setup_Isotonic()
-)
 
 
 # %% Run ----
 
-fit_and_score <- function(hyperparameters, cal, ev) {
-  dat_cal <- data.table(
-    predicted_probabilities = cal[["score"]],
-    true_labels = factor(
-      cal[["y"]],
-      levels = c(0L, 1L),
-      labels = c("neg", "pos")
+run_split <- function(dat, seed) {
+  set.seed(seed)
+  cases <- sample(nrow(dat))
+  training <- cases[seq_len(N_TRAINING)]
+  calibration <- cases[N_TRAINING + seq_len(max(CALIBRATION_SIZES))]
+  evaluation <- setdiff(cases, c(training, calibration))
+  evaluation <- evaluation[seq_len(min(length(evaluation), MAX_EVALUATION))]
+  dat <- fit_levels(dat, training)
+  observed <- as.integer(dat[["y"]][evaluation] == "pos")
+  probability <- function(model, rows) {
+    positive_prob(predict(model, features(dat[rows, ]), verbosity = 0L))
+  }
+
+  rbindlist(lapply(names(MODELS), function(model_name) {
+    model <- train(
+      dat[training, ],
+      hyperparameters = MODELS[[model_name]](),
+      execution_config = setup_SerialExecution(),
+      verbosity = 0L
     )
-  )
-  t0 <- proc.time()[["elapsed"]]
-  mod <- train(dat_cal, hyperparameters = hyperparameters, verbosity = 0L)
-  elapsed <- proc.time()[["elapsed"]] - t0
-  p <- rtemis:::positive_prob(predict(
-    mod,
-    data.frame(predicted_probabilities = ev[["score"]])
-  ))
-  list(p = as.numeric(p), seconds = elapsed)
-}
-
-
-rows <- list()
-for (problem in PROBLEMS) {
-  for (n_cal in CAL_SIZES) {
-    for (rep in seq_len(N_REPLICATES)) {
-      seed <- 1000L * rep + n_cal
-      dat <- problem[["gen"]](n_cal + EVAL_SIZE, seed)
-      cal <- list(
-        score = dat[["score"]][seq_len(n_cal)],
-        y = dat[["y"]][seq_len(n_cal)]
-      )
-      ev_idx <- seq.int(n_cal + 1L, n_cal + EVAL_SIZE)
-      ev <- list(score = dat[["score"]][ev_idx], y = dat[["y"]][ev_idx])
-      base_auc <- auc(ev[["score"]], ev[["y"]])
-
-      rows[[length(rows) + 1L]] <- data.table(
-        problem = problem[["name"]],
-        n_cal = n_cal,
-        rep = rep,
-        calibrator = "Uncalibrated",
-        brier = brier(ev[["score"]], ev[["y"]]),
-        log_loss = log_loss(ev[["score"]], ev[["y"]]),
-        ece = ece(ev[["score"]], ev[["y"]]),
-        auc_delta = 0,
-        n_saturated = n_saturated(ev[["score"]]),
-        seconds = 0
-      )
-
-      for (cname in names(CALIBRATORS)) {
-        out <- tryCatch(
-          fit_and_score(CALIBRATORS[[cname]](), cal, ev),
-          error = function(e) NULL
-        )
-        if (is.null(out)) {
-          next
-        }
-        rows[[length(rows) + 1L]] <- data.table(
-          problem = problem[["name"]],
-          n_cal = n_cal,
-          rep = rep,
-          calibrator = cname,
-          brier = brier(out[["p"]], ev[["y"]]),
-          log_loss = log_loss(out[["p"]], ev[["y"]]),
-          ece = ece(out[["p"]], ev[["y"]]),
-          auc_delta = auc(out[["p"]], ev[["y"]]) - base_auc,
-          n_saturated = n_saturated(out[["p"]]),
-          seconds = out[["seconds"]]
-        )
-      }
+    p_calibration <- probability(model, calibration)
+    p_evaluation <- probability(model, evaluation)
+    if (length(unique(p_evaluation)) == 1L) {
+      return(NULL)
     }
+    rbindlist(lapply(CALIBRATION_SIZES, function(n) {
+      labels <- dat[["y"]][calibration[seq_len(n)]]
+      if (length(unique(labels)) < 2L) {
+        return(NULL)
+      }
+      rbindlist(lapply(names(CALIBRATORS), function(calibrator) {
+        fit <- train(
+          data.table(
+            predicted_probabilities = p_calibration[seq_len(n)],
+            true_labels = labels
+          ),
+          hyperparameters = CALIBRATORS[[calibrator]](),
+          execution_config = setup_SerialExecution(),
+          verbosity = 0L
+        )
+        p <- positive_prob(predict(
+          fit,
+          data.table(predicted_probabilities = p_evaluation),
+          verbosity = 0L
+        ))
+        data.table(
+          model = model_name,
+          n = n,
+          calibrator = calibrator,
+          brier = brier(p, observed),
+          log_loss = log_loss(p, observed)
+        )
+      }))
+    }))
+  }))
+}
+
+
+result_file <- function(id) file.path(directory, paste0("results_", id, ".csv"))
+
+for (id in ids) {
+  if (!file.exists(result_file(id))) {
+    dat <- read_data_set(id)
+    results <- rbindlist(
+      lapply(seq_len(n_splits), function(i) {
+        run_split(dat, seed = 1000L * i + id %% 1000L)
+      }),
+      idcol = "split"
+    )
+    set(results, j = "id", value = id)
+    fwrite(results, result_file(id))
+    cat("Data set", id, "done\n")
   }
 }
 
-results <- rbindlist(rows)
 
-summary_table <- results[,
-  .(
-    brier = mean(brier),
-    log_loss = mean(log_loss),
-    ece = mean(ece),
-    auc_delta = mean(auc_delta),
-    n_saturated = mean(n_saturated),
-    seconds = mean(seconds)
-  ),
-  by = .(problem, n_cal, calibrator)
-]
+# %% Comparison ----
 
-summary_table[,
-  calibrator := factor(
-    calibrator,
-    levels = c("Uncalibrated", "Isotonic", "MonotonicHAL")
+# Mean over the data sets of the difference logistic - isotonic, which is
+# averaged over splits and then over models within each data set. Negative
+# values favor logistic calibration. The interval is a 95% bootstrap interval
+# over data sets.
+compare <- function(results, metric) {
+  wide <- dcast(
+    results,
+    id + model + split + n ~ calibrator,
+    value.var = metric
   )
-]
-setorder(summary_table, problem, n_cal, calibrator)
-
-# One block per problem, so the columns stay on one line.
-for (nm in unique(summary_table[["problem"]])) {
-  cat("\n", nm, "\n", sep = "")
-  block <- summary_table[problem == nm]
-  cat(sprintf(
-    "  %5s  %-13s %8s %9s %8s %10s %6s %8s\n",
-    "n_cal",
-    "calibrator",
-    "brier",
-    "logloss",
-    "ece",
-    "auc_delta",
-    "sat",
-    "secs"
-  ))
-  for (i in seq_len(nrow(block))) {
-    cat(sprintf(
-      "  %5d  %-13s %8.4f %9.4f %8.4f %+10.5f %6.0f %8.3f\n",
-      block[["n_cal"]][i],
-      as.character(block[["calibrator"]][i]),
-      block[["brier"]][i],
-      block[["log_loss"]][i],
-      block[["ece"]][i],
-      block[["auc_delta"]][i],
-      block[["n_saturated"]][i],
-      block[["seconds"]][i]
-    ))
-  }
+  wide[, difference := LogisticCalibration - Isotonic]
+  by_model <- wide[, .(difference = mean(difference)), by = .(id, model, n)]
+  by_set <- by_model[, .(difference = mean(difference)), by = .(id, n)]
+  by_set[,
+    {
+      draws <- matrix(sample(difference, .N * 1e5L, replace = TRUE), nrow = .N)
+      interval <- quantile(colMeans(draws), c(0.025, 0.975), names = FALSE)
+      .(
+        data_sets = .N,
+        logistic_better = sum(difference < 0),
+        difference = round(mean(difference), 5L),
+        lower = round(interval[[1L]], 5L),
+        upper = round(interval[[2L]], 5L)
+      )
+    },
+    keyby = n
+  ]
 }
 
-out_file <- file.path(tempdir(), "calibrator_benchmark.rds")
-saveRDS(results, out_file)
-cat("\nRaw results saved to ", out_file, "\n", sep = "")
+set.seed(2026)
+available <- Filter(file.exists, result_file(ids))
+results <- rbindlist(lapply(available, fread))
+for (metric in c("brier", "log_loss")) {
+  cat("\nLogistic calibration - isotonic regression,", metric, "\n")
+  print(compare(results, metric), row.names = FALSE)
+}

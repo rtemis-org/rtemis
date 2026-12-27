@@ -19,8 +19,9 @@ object: Model to calibrate, as \code{train()} returned it.}
 
 \item{hyperparameters}{Optional \code{Hyperparameters} object: Setup using one of
 the \verb{setup_*} functions. Defines the algorithm of the calibrator.
-NULL uses \link{setup_Isotonic} for a classification and \link{setup_AFT} for a
-survival model.}
+NULL uses \link{setup_LogisticCalibration} for a classification with fewer than
+1,000 calibration cases, \link{setup_Isotonic} for one with 1,000 or more, and
+\link{setup_AFT} for a survival model.}
 
 \item{execution_config}{Optional \code{ExecutionConfig} object: Setup using
 \link{setup_SerialExecution}, \link{setup_FutureExecution} or \link{setup_MiraiExecution}.
@@ -102,15 +103,17 @@ non-decreasing one cannot. \link{available_calibration} lists the classification
 algorithms that carry that guarantee. Any other \code{Hyperparameters} object is
 accepted and trained like any other model, and the map is then unconstrained.
 \itemize{
-\item \link{setup_Isotonic}, the default for a classification, fits isotonic
-regression. The map is a step function, so it merges nearby scores into
-ties, which moves AUC slightly in either direction. It needs many cases:
-with a few hundred, it can make probabilities that were nearly calibrated
-less accurate. Fitted probabilities are held at least \code{1 / (2 * n)} away
+\item \link{setup_Isotonic}, the default for a classification with 1,000 or more
+calibration cases, fits isotonic regression. The map is a step function,
+so it merges nearby scores into ties, which moves AUC slightly in either
+direction. It corrects a distortion of any monotonic shape and needs many
+cases: with a few hundred, it can make probabilities that were nearly
+calibrated less accurate. Fitted probabilities are held at least \code{1 / (2 * n)} away
 from 0 and 1, \code{n} being the number of calibration cases, so a block of
 uniformly labeled cases does not assert certainty.
-\item \link{setup_LogisticCalibration} fits a shift and a slope on the log-odds of the
-probability. Two estimated values need fewer cases than isotonic
+\item \link{setup_LogisticCalibration}, the default for a classification with fewer
+than 1,000 calibration cases, fits a shift and a slope on the log-odds of
+the probability. Two estimated values need fewer cases than isotonic
 regression. It corrects probabilities that are too extreme, too moderate,
 or wrong in their overall frequency, and no distortion of another shape.
 \item \link{setup_MonotonicHAL} fits a monotonic Highly Adaptive Lasso on the logit
@@ -125,8 +128,13 @@ so it keeps the order of the cases. A tree or a forest of the risk score
 does not.
 }
 
-\code{data-raw/benchmark_calibrators.R} compares the calibrators of a
-classification.
+The number of calibration cases is that of \code{calibration} or \code{true_labels},
+and for a resampled model that of its smallest test set, so that one
+algorithm calibrates all its models. The limit comes from a benchmark on
+public data sets, \code{data-raw/benchmark_calibrators.R} in the source
+repository: logistic calibration had the lower mean Brier score with up to
+500 cases, and isotonic regression with 1,000 or more, where the difference
+was smaller.
 }
 
 \examples{

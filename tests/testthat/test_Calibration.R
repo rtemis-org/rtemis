@@ -507,20 +507,76 @@ mod_cal <- train(
 )
 
 ## Default ----
-test_that("calibrate() defaults to Isotonic on Classification", {
+test_that("the default calibrator depends on the task and the number of cases", {
+  default <- function(type, n) default_calibrator(type, n)@algorithm
+  expect_identical(default("Classification", 2L), "LogisticCalibration")
+  expect_identical(default("Classification", 999L), "LogisticCalibration")
+  expect_identical(default("Classification", 1000L), "Isotonic")
+  expect_identical(default("Survival", 999L), "AFT")
+  expect_identical(default("Survival", 1000L), "AFT")
+})
+
+test_that("calibrate() counts the calibration cases for its default", {
+  dat <- calibration_data(1000L, seed = 4L)
+  calibrator <- function(...) calibrate(mod_cal, ..., verbosity = 0L)@calibrator
+  expect_identical(calibrator(calibration = dat), "Isotonic")
+  expect_identical(calibrator(calibration = dat[-1L, ]), "LogisticCalibration")
+  # The same limit for cases given as probabilities with their labels.
+  prob <- predict(mod_cal, features(dat), verbosity = 0L)
+  expect_identical(
+    calibrator(predicted_probabilities = prob, true_labels = outcome(dat)),
+    "Isotonic"
+  )
+  expect_identical(
+    calibrator(
+      predicted_probabilities = prob[-1L],
+      true_labels = outcome(dat)[-1L]
+    ),
+    "LogisticCalibration"
+  )
+})
+
+test_that("one default calibrates all models of a resampled classification", {
+  # The test sets have 999, 1000, and 1000 cases: the smallest decides.
+  resmod <- function(n) {
+    train(
+      calibration_data(n, seed = 5L),
+      hyperparameters = setup_GLM(),
+      outer_resampling_config = setup_KFold(n_resamples = 3L, seed = 1L),
+      verbosity = 0L
+    )
+  }
+  used <- function(cal) {
+    unique(vapply(cal@calibration_models, function(m) m@algorithm, ""))
+  }
+  small <- resmod(2999L)
+  sizes <- vapply(small@models, function(m) length(m@y_test), 1L)
+  expect_true(min(sizes) < 1000L && max(sizes) >= 1000L)
+  expect_identical(
+    used(calibrate(small, verbosity = 0L)),
+    "LogisticCalibration"
+  )
+  large <- resmod(3010L)
+  expect_true(all(
+    vapply(large@models, function(m) length(m@y_test), 1L) >= 1000L
+  ))
+  expect_identical(used(calibrate(large, verbosity = 0L)), "Isotonic")
+})
+
+test_that("calibrate() reports its default on Classification", {
   cal <- calibrate(
     mod_cal,
     calibration = dat_cal,
     verbosity = 0L
   )
   expect_s7_class(cal, CalibratedClassification)
-  expect_identical(cal@calibrator, "Isotonic")
+  expect_identical(cal@calibrator, "LogisticCalibration")
   # The calibrator that ran is serialized, so a run is reproducible from its
   # output alone.
-  expect_identical(to_json(cal)[["calibrator"]], "Isotonic")
+  expect_identical(to_json(cal)[["calibrator"]], "LogisticCalibration")
 })
 
-test_that("calibrate() defaults to Isotonic on ClassificationRes", {
+test_that("calibrate() reports its default on ClassificationRes", {
   resmod <- train(
     datc2,
     hyperparameters = setup_GLM(),
@@ -533,8 +589,8 @@ test_that("calibrate() defaults to Isotonic on ClassificationRes", {
     verbosity = 0L
   )
   expect_s7_class(cal, CalibratedClassificationRes)
-  expect_identical(cal@calibrator, "Isotonic")
-  expect_identical(to_json(cal)[["calibrator"]], "Isotonic")
+  expect_identical(cal@calibrator, "LogisticCalibration")
+  expect_identical(to_json(cal)[["calibrator"]], "LogisticCalibration")
 })
 
 ## Resampled predictions ----
@@ -679,7 +735,7 @@ test_that("a data set and its probabilities with labels calibrate alike", {
       predicted_probabilities = prob[, 1L],
       true_labels = dat_cal[["y"]]
     ),
-    hyperparameters = setup_Isotonic(),
+    hyperparameters = setup_LogisticCalibration(),
     verbosity = 0L
   )
   expected <- predict(

@@ -566,3 +566,127 @@ test_that("conformal() refuses a calibration case without an outcome", {
     class = "rtemis_missing_data"
   )
 })
+
+# Column names of expanded factors ----
+test_that("a factor whose expanded columns share a name with a predictor is refused", {
+  set.seed(1)
+  n <- 120L
+  dat <- data.frame(
+    x1 = factor(sample(c("a", "0", "1"), n, TRUE), levels = c("a", "0", "1")),
+    x10 = rnorm(n),
+    y = rnorm(n)
+  )
+  refused <- function(dat, hyperparameters) {
+    expect_error(
+      train(dat, hyperparameters = hyperparameters, verbosity = 0L),
+      "distinct column names.*`x1_?0`",
+      class = "rtemis_input_error"
+    )
+  }
+  # The model matrix names a column `x10`.
+  refused(dat, setup_GLM())
+  skip_if_not_installed("glmnet")
+  refused(dat, setup_GLMNET(lambda = 0.01))
+  skip_if_not_installed("survival")
+  surv <- dat[c("x1", "x10")]
+  surv[["time"]] <- rexp(n)
+  surv[["event"]] <- rbinom(n, 1L, 0.7)
+  surv <- set_survival_outcome(surv, time = "time", event = "event")
+  refused(surv, setup_AFT())
+  # The baseline level has no column of its own in a model matrix.
+  dat[["x1"]] <- factor(dat[["x1"]], levels = c("0", "a", "1"))
+  expect_s7_class(
+    train(dat, hyperparameters = setup_GLM(), verbosity = 0L),
+    Regression
+  )
+})
+
+test_that("one-hot encoding refuses columns of one name", {
+  dat <- data.frame(g = factor(c("a", "b", "a")), g_a = 1:3, y = 1:3)
+  for (x in list(dat, data.table::as.data.table(dat))) {
+    expect_error(
+      one_hot(x, verbosity = 0L),
+      "`g_a`",
+      class = "rtemis_input_error"
+    )
+  }
+  # The in-place encoder leaves the table as it was.
+  dt <- data.table::as.data.table(dat)
+  expect_error(dt_set_one_hot(dt, verbosity = 0L), class = "rtemis_input_error")
+  expect_identical(dt, data.table::as.data.table(dat))
+  names(dat)[[2L]] <- "h"
+  expect_named(one_hot(dat, verbosity = 0L), c("g_a", "g_b", "h", "y"))
+})
+
+# Convergence of GLMNET ----
+test_that("the last solution of a glmnet path predicts as the path at that penalty", {
+  skip_if_not_installed("glmnet")
+  skip_if_not_installed("survival")
+  set.seed(1)
+  x <- matrix(rnorm(600), 150, 4, dimnames = list(NULL, letters[1:4]))
+  outcomes <- list(
+    gaussian = x[, 1] + rnorm(150),
+    binomial = factor(rbinom(150, 1, plogis(x[, 1]))),
+    multinomial = factor(sample(c("a", "b", "c"), 150, TRUE)),
+    cox = survival::Surv(rexp(150, exp(x[, 1])), rbinom(150, 1, 0.7))
+  )
+  for (family in names(outcomes)) {
+    path <- glmnet::glmnet(x, outcomes[[family]], family = family)
+    smallest <- min(path[["lambda"]])
+    last <- last_glmnet_solution(path)
+    expect_identical(last[["lambda"]], smallest)
+    expect_equal(
+      predict(last, newx = x, type = "response"),
+      predict(path, newx = x, type = "response", s = smallest),
+      ignore_attr = TRUE,
+      info = family
+    )
+    # One matrix, or one for each class.
+    coefficients <- function(...) lapply(c(coef(...)), as.vector)
+    expect_equal(
+      unname(coefficients(last)),
+      unname(coefficients(path, s = smallest)),
+      info = family
+    )
+  }
+})
+
+test_that("GLMNET that diverges from zero is fitted along a path", {
+  skip_if_not_installed("glmnet")
+  # A nearly separated rare class beside a heavy-tailed predictor.
+  set.seed(7)
+  a <- rnorm(200L)
+  dat <- data.frame(a = a, b = rbinom(200L, 1, 0.02), c = rexp(200L)^5)
+  dat[["y"]] <- factor(as.integer(a + 0.1 * rnorm(200L) > 1.7))
+  design <- glmnet_design_matrix(features(dat))
+  direct <- suppressWarnings(glmnet::glmnet(
+    design,
+    outcome(dat),
+    family = "binomial",
+    lambda = 0.001
+  ))
+  expect_identical(direct[["jerr"]], -1L)
+  expect_no_warning(
+    mod <- train(
+      dat,
+      hyperparameters = setup_GLMNET(lambda = 0.001),
+      verbosity = 0L
+    )
+  )
+  expect_identical(mod@model[["lambda"]], 0.001)
+  expect_gt(length(unique(mod@predicted_prob_training)), 2L)
+})
+
+test_that("a GLMNET fit that does not converge along the path raises an error", {
+  skip_if_not_installed("glmnet")
+  set.seed(1)
+  x <- matrix(rnorm(200), 50, 4)
+  expect_error(
+    glmnet_at_lambda(
+      list(x = x, y = x[, 1] + rnorm(50), family = "gaussian", maxit = 1),
+      lambda = 1e-6
+    ),
+    "did not converge at `lambda`",
+    class = "rtemis_runtime_error"
+  )
+})

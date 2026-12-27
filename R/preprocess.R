@@ -1756,6 +1756,7 @@ method(one_hot, class_data.frame) <- function(
     }),
     use.names = FALSE
   )
+  check_expanded_names(names(out))
   out
 } # /rtemis::one_hot.data.frame
 
@@ -1815,7 +1816,9 @@ method(one_hot, class_data.table) <- function(
   # later `:=` on either object through to the other. `as.data.table()` would
   # copy instead, but it would copy the fresh indicator columns too.
   # `dt_set_one_hot()` is the in-place encoder.
-  setDT(unlist(columns, recursive = FALSE))[]
+  out <- setDT(unlist(columns, recursive = FALSE))
+  check_expanded_names(names(out))
+  out[]
 } # /rtemis::one_hot.data.table
 
 
@@ -1841,6 +1844,13 @@ dt_set_one_hot <- function(x, xname = NULL, verbosity = 1L) {
   ncases <- NROW(x)
   factor_index <- which(sapply(x, is.factor))
   .names <- colnames(x)
+  # Checked before the first assignment, which would overwrite a column.
+  check_expanded_names(c(
+    .names[!seq_along(.names) %in% factor_index],
+    unlist(lapply(factor_index, function(i) {
+      paste(.names[i], levels(x[[i]]), sep = "_")
+    }))
+  ))
   for (i in factor_index) {
     if (verbosity > 0L) {
       info("One hot encoding ", .names[i], "...")
