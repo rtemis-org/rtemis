@@ -15,16 +15,19 @@
 #' probability states.
 #'
 #' @param hyperparameters Optional `Hyperparameters` object.
-#' @param default `Hyperparameters` object: Calibrator used for NULL.
+#' @param type Character \{"Classification", "Survival"\}: Task of the model to
+#' calibrate.
 #'
 #' @return `Hyperparameters` object.
 #'
 #' @author EDG
 #' @keywords internal
 #' @noRd
-calibration_hyperparameters <- function(hyperparameters, default) {
+calibration_hyperparameters <- function(hyperparameters, type) {
   if (is.null(hyperparameters)) {
-    return(default)
+    return(get_default_hyperparameters(
+      if (type == "Survival") "AFT" else calibration_algorithms[[1L]]
+    ))
   }
   if (is.data.frame(hyperparameters)) {
     rtemis.core::abort(
@@ -515,10 +518,7 @@ method(calibrate, Classification) <- function(
   true_labels = NULL
 ) {
   check_calibration_model(x, ...)
-  hyperparameters <- calibration_hyperparameters(
-    hyperparameters,
-    setup_Isotonic()
-  )
+  hyperparameters <- calibration_hyperparameters(hyperparameters, x@type)
   pair <- !is.null(predicted_probabilities) || !is.null(true_labels)
   if (is.null(calibration) != pair) {
     rtemis.core::abort(
@@ -602,7 +602,7 @@ method(calibrate, Survival) <- function(
   ...
 ) {
   check_calibration_model(x, ...)
-  hyperparameters <- calibration_hyperparameters(hyperparameters, setup_AFT())
+  hyperparameters <- calibration_hyperparameters(hyperparameters, x@type)
   if (is.null(calibration)) {
     rtemis.core::abort(
       "`calibration` must be a data set with the predictors and the survival ",
@@ -635,10 +635,7 @@ method(calibrate, ClassificationRes) <- function(
   calibrate_resampled(
     x,
     calibration = calibration,
-    hyperparameters = calibration_hyperparameters(
-      hyperparameters,
-      setup_Isotonic()
-    ),
+    hyperparameters = calibration_hyperparameters(hyperparameters, x@type),
     resampler_config = resampler_config,
     execution_config = execution_config,
     train_verbosity = train_verbosity,
@@ -662,7 +659,7 @@ method(calibrate, SurvivalRes) <- function(
   calibrate_resampled(
     x,
     calibration = calibration,
-    hyperparameters = calibration_hyperparameters(hyperparameters, setup_AFT()),
+    hyperparameters = calibration_hyperparameters(hyperparameters, x@type),
     resampler_config = resampler_config,
     execution_config = execution_config,
     train_verbosity = train_verbosity,

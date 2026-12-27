@@ -246,6 +246,188 @@ test_that("Isotonic regression fits are not bounded", {
   expect_gt(max(predicted), 1)
 })
 
+# LogisticCalibration ----
+# Labels are drawn from the probability `a + b * logit(score)`, so the
+# distortion is known.
+distorted_scores <- function(n, intercept = 0, slope = 1, seed = 2026L) {
+  set.seed(seed)
+  score <- plogis(rnorm(n, sd = 1.5))
+  y <- rbinom(n, 1L, plogis(intercept + slope * qlogis(score)))
+  list(
+    score = score,
+    labels = factor(ifelse(y == 1L, "pos", "neg"), levels = c("neg", "pos")),
+    y = y
+  )
+}
+
+test_that("LogisticCalibration maximizes the likelihood of Platt's outcomes", {
+  dat <- distorted_scores(300L, intercept = 0.5, slope = 0.6)
+  fit <- calibrator_fit(setup_LogisticCalibration(), dat)
+  # An independent optimizer on the likelihood as Platt (1999) states it.
+  n1 <- sum(dat[["y"]] == 1L)
+  n0 <- sum(dat[["y"]] == 0L)
+  target <- ifelse(dat[["y"]] == 1L, (n1 + 1) / (n1 + 2), 1 / (n0 + 2))
+  z <- qlogis(pmin(pmax(dat[["score"]], 1 / 600), 1 - 1 / 600))
+  negative_log_likelihood <- function(b) {
+    eta <- b[[1L]] + b[[2L]] * z
+    -sum(target * eta - log1p(exp(eta)))
+  }
+  best <- optim(
+    c(0, 1),
+    negative_log_likelihood,
+    method = "BFGS",
+    control = list(reltol = 1e-14)
+  )[["par"]]
+  expect_equal(c(fit@model@intercept, fit@model@slope), best, tolerance = 1e-4)
+  expect_identical(fit@model@bound, 1 / 600)
+  expect_equal(
+    calibrated_at(fit, dat[["score"]]),
+    plogis(best[[1L]] + best[[2L]] * z),
+    tolerance = 1e-4
+  )
+})
+
+test_that("LogisticCalibration recovers a known distortion", {
+  dat <- distorted_scores(20000L, intercept = -0.7, slope = 0.5)
+  fit <- calibrator_fit(setup_LogisticCalibration(), dat)
+  expect_equal(fit@model@intercept, -0.7, tolerance = 0.1)
+  expect_equal(fit@model@slope, 0.5, tolerance = 0.1)
+})
+
+test_that("LogisticCalibration keeps the order of the cases", {
+  dat <- distorted_scores(300L, slope = 2)
+  grid <- seq(0, 1, length.out = 501L)
+  calibrated <- calibrated_probs(setup_LogisticCalibration(), dat, grid)
+  expect_true(all(diff(calibrated) >= 0))
+  expect_true(all(calibrated > 0 & calibrated < 1))
+  # Strictly increasing within the bound, equal beyond it.
+  inside <- grid > 1 / 600 & grid < 1 - 1 / 600
+  expect_true(all(diff(calibrated[inside]) > 0))
+  expect_identical(
+    calibrated_probs(setup_LogisticCalibration(), dat, c(0, 1e-9)),
+    rep(calibrated[[1L]], 2L)
+  )
+})
+
+test_that("LogisticCalibration fits scores of 0 and 1 and separated classes", {
+  dat <- list(
+    score = rep(c(0, 1), each = 20L),
+    labels = factor(rep(c("neg", "pos"), each = 20L))
+  )
+  calibrated <- expect_silent(
+    calibrated_probs(setup_LogisticCalibration(), dat, c(0, 1))
+  )
+  # The estimates reproduce the smoothed outcomes.
+  expect_equal(calibrated, c(1 / 22, 21 / 22), tolerance = 1e-6)
+})
+
+test_that("LogisticCalibration never reverses the order of the cases", {
+  dat <- distorted_scores(300L, slope = -1)
+  expect_warning(
+    fit <- calibrator_fit(setup_LogisticCalibration(), dat),
+    "same for every case.*do not go with more cases"
+  )
+  expect_identical(fit@model@slope, 0)
+  calibrated <- calibrated_at(fit, c(0.1, 0.9))
+  expect_identical(calibrated[[1L]], calibrated[[2L]])
+  expect_equal(calibrated[[1L]], mean(dat[["y"]]), tolerance = 0.01)
+  # A model without splits gives every case the same probability.
+  dat[["score"]] <- rep(0.3, 300L)
+  expect_warning(
+    fit <- calibrator_fit(setup_LogisticCalibration(), dat),
+    "same for every case.*are all equal"
+  )
+  expect_identical(fit@model@slope, 0)
+})
+
+test_that("LogisticCalibration takes one probability and two classes", {
+  hyperparameters <- setup_LogisticCalibration()
+  dat <- distorted_scores(60L)
+  fit <- calibrator_fit(hyperparameters, dat)
+  expect_error(
+    calibrated_at(fit, 1.2),
+    "predicted_probabilities.*between 0 and 1"
+  )
+  expect_error(
+    calibrator_fit(
+      hyperparameters,
+      modifyList(dat, list(score = qlogis(dat[["score"]])))
+    ),
+    "predicted_probabilities.*between 0 and 1"
+  )
+  expect_error(
+    train(datc2, hyperparameters = hyperparameters, verbosity = 0L),
+    class = "rtemis_dim_error"
+  )
+  expect_error(
+    train(
+      datc3[, c("Sepal.Length", "Species")],
+      hyperparameters = hyperparameters,
+      verbosity = 0L
+    ),
+    "multiclass"
+  )
+  expect_error(
+    train(datr[, c("V1", "y")], hyperparameters = hyperparameters),
+    class = "rtemis_unsupported_error"
+  )
+  expect_error(
+    train(
+      data.frame(p = dat[["score"]], y = dat[["labels"]]),
+      hyperparameters = hyperparameters,
+      weights = rep(2, 60L),
+      verbosity = 0L
+    ),
+    class = "rtemis_unsupported_error"
+  )
+})
+
+test_that("calibrate() takes LogisticCalibration for one and for resampled models", {
+  dat <- data.frame(x1 = rnorm(400L), x2 = rnorm(400L))
+  dat[["y"]] <- factor(rbinom(400L, 1L, plogis(dat[["x1"]])))
+  mod <- train(dat[1:200, ], hyperparameters = setup_CART(), verbosity = 0L)
+  cal <- calibrate(
+    mod,
+    setup_LogisticCalibration(),
+    calibration = dat[201:400, ],
+    verbosity = 0L
+  )
+  expect_identical(cal@calibrator, "LogisticCalibration")
+  expect_identical(to_json(cal)[["calibrator"]], "LogisticCalibration")
+  file <- withr::local_tempfile(fileext = ".rds")
+  saveRDS(cal, file)
+  newdata <- features(dat[1:20, ])
+  expect_identical(predict(readRDS(file), newdata), predict(cal, newdata))
+  # One predictor carries the whole deviation from the baseline.
+  explanation <- explain(
+    cal@calibration_model,
+    newdata = data.frame(predicted_probabilities = c(0.2, 0.8)),
+    background = data.frame(predicted_probabilities = seq(0.1, 0.9, 0.1)),
+    verbosity = 0L
+  )
+  expect_identical(explanation@estimator, "KernelSHAP")
+  expect_true(explanation@exact)
+
+  resmod <- train(
+    dat,
+    hyperparameters = setup_GLM(),
+    outer_resampling_config = setup_KFold(n_resamples = 3L, seed = 1L),
+    execution_config = setup_SerialExecution(),
+    verbosity = 0L
+  )
+  rescal <- calibrate(
+    resmod,
+    setup_LogisticCalibration(),
+    resampler_config = setup_KFold(n_resamples = 3L, seed = 1L),
+    verbosity = 0L
+  )
+  expect_identical(rescal@calibrator, "LogisticCalibration")
+  expect_s7_class(
+    get_metrics(rescal, "test", calibrated = TRUE),
+    ClassificationMetricsRes
+  )
+})
+
 ## Isotonic equivalence ----
 test_that("Unpenalized MonotonicHAL at order 0 approximates Isotonic", {
   skip_if_not_installed("hal9001")
@@ -706,7 +888,7 @@ test_that("available_calibration() lists the monotonic calibrators", {
   # The other available_* functions return a named character vector carrying
   # class "list" so `printls()` renders it; match that, not typeof().
   expect_identical(class(algs), "list")
-  expect_named(algs, c("Isotonic", "MonotonicHAL"))
+  expect_named(algs, c("Isotonic", "LogisticCalibration", "MonotonicHAL"))
   # Descriptions are read from the supervised table, not restated, so they
   # cannot drift from what available_supervised() prints.
   supervised <- available_supervised(verbosity = 0L)

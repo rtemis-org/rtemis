@@ -3091,7 +3091,7 @@ MonotonicHALHyperparameters <- schema_class(
 #' of scores, and so AUC. Pass it to [calibrate] to use it instead of the
 #' default calibrator, [setup_Isotonic].
 #'
-#' Relative to `Isotonic`, which is the other monotonic calibrator, this fits on
+#' Relative to `Isotonic`, which is another monotonic calibrator, this fits on
 #' the logit scale, so it does not saturate at 0 and 1 as the boundary bins of
 #' isotonic regression do; it can round to an endpoint in double precision
 #' when the input scores are extreme. At `smoothness_orders = 1` it
@@ -5837,6 +5837,91 @@ setup_Isotonic <- function(ifw = FALSE) {
   apply_setup_defaults(IsotonicHyperparameters)
   IsotonicHyperparameters(ifw = ifw)
 } # /rtemis::setup_Isotonic
+
+
+# %% LogisticCalibrationHyperparameters ----
+#' @title LogisticCalibrationHyperparameters
+#'
+#' @description
+#' Hyperparameters subclass for logistic calibration.
+#'
+#' The class has no hyperparameters. It declares no `ifw`, because weights that
+#' change the class frequencies change the frequencies that the calibrated
+#' probabilities are to match.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+LogisticCalibrationHyperparameters <- schema_class(
+  name = "LogisticCalibrationHyperparameters",
+  parent = Hyperparameters,
+  properties = list(
+    algorithm = prop_algorithm("LogisticCalibration")
+  ),
+  reporting = list(primary = character()),
+  publication = SchemaPublication(
+    role = "leaf",
+    description = "Logistic calibration (intercept and slope on the log-odds).",
+    order = 30L
+  )
+) # /rtemis::LogisticCalibrationHyperparameters
+
+
+# %% setup_LogisticCalibration ----
+#' Setup LogisticCalibration Hyperparameters
+#'
+#' Setup logistic calibration, a calibrator of the predicted probabilities of a
+#' binary classification. Pass it to [calibrate].
+#'
+#' The log-odds of the calibrated probability are linear in the log-odds of the
+#' predicted probability `p`: `logit(calibrated) = intercept + slope * logit(p)`.
+#' An intercept of 0 with a slope of 1 leaves the probabilities as they are. A
+#' slope below 1 corrects probabilities that are too extreme, and an intercept
+#' other than 0 corrects a wrong overall frequency. With two estimated values it
+#' needs fewer calibration cases than [setup_Isotonic], and it cannot correct a
+#' distortion of another shape. The method is also known as logistic
+#' recalibration, and as Platt or sigmoid scaling of the log-odds.
+#'
+#' Logistic calibration has no hyperparameters. The algorithm takes a binary
+#' outcome and one numeric predictor between 0 and 1, and:
+#'
+#' * holds predicted probabilities at least `1 / (2 * n)` away from 0 and 1, `n`
+#'   being the number of calibration cases, since the log-odds of 0 and 1 are
+#'   infinite. The same bound applies to new cases, so cases beyond it receive
+#'   the same calibrated probability.
+#' * fits the smoothed outcomes of Platt (1999), `(n1 + 1) / (n1 + 2)` for the
+#'   `n1` cases of the positive class and `1 / (n0 + 2)` for the `n0` others,
+#'   which gives finite estimates where the probabilities separate the classes.
+#' * holds the slope at 0 or above, so the order of the cases is never reversed.
+#'   Where the calibration cases show no increasing relation, the slope is 0,
+#'   every case receives the same probability, and a warning says so.
+#'
+#' @return LogisticCalibrationHyperparameters object.
+#'
+#' @references
+#' Platt J (1999). "Probabilistic outputs for support vector machines and
+#' comparisons to regularized likelihood methods." In *Advances in Large Margin
+#' Classifiers*, 61-74. MIT Press.
+#'
+#' Cox DR (1958). "Two further applications of a model for binary regression."
+#' *Biometrika*, 45(3/4), 562-565. \doi{10.1093/biomet/45.3-4.562}
+#'
+#' @author EDG
+#' @export
+#' @examples
+#' set.seed(2026)
+#' dat <- data.frame(x1 = rnorm(300), x2 = rnorm(300))
+#' dat[["y"]] <- factor(rbinom(300, 1L, plogis(dat[["x1"]] - dat[["x2"]])))
+#' mod <- train(dat[1:150, ], hyperparameters = setup_GLM())
+#' calibrate(
+#'   mod,
+#'   hyperparameters = setup_LogisticCalibration(),
+#'   calibration = dat[151:300, ]
+#' )
+setup_LogisticCalibration <- function() {
+  apply_setup_defaults(LogisticCalibrationHyperparameters)
+  LogisticCalibrationHyperparameters()
+} # /rtemis::setup_LogisticCalibration
 
 
 # %% LinearSVMHyperparameters ----

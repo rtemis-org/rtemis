@@ -91,6 +91,14 @@
       "handles_p_greater_than_n": true
     },
     {
+      "name": "LogisticCalibration",
+      "classification": true,
+      "regression": false,
+      "survival": false,
+      "handles_missing_data": false,
+      "handles_p_greater_than_n": true
+    },
+    {
       "name": "MonotonicHAL",
       "classification": true,
       "regression": true,

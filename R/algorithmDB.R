@@ -68,6 +68,7 @@ supervised_algorithms <- data.frame(rbind(
   ),
   c("HAL", TRUE, TRUE, FALSE, FALSE, TRUE),
   c("Isotonic", TRUE, TRUE, FALSE, FALSE, TRUE),
+  c("LogisticCalibration", TRUE, FALSE, FALSE, FALSE, TRUE),
   c(
     "MonotonicHAL",
     TRUE,
@@ -179,6 +180,7 @@ SUPERVISED_BACKENDS <- list(
   GLMTree = "partykit",
   HAL = "hal9001",
   Isotonic = "stats",
+  LogisticCalibration = "stats",
   MonotonicHAL = "hal9001",
   KNN = "kknn",
   LightCART = "lightgbm",
@@ -367,6 +369,7 @@ explanation_algorithms <- data.frame(
     "GLMTree",
     "HAL",
     "Isotonic",
+    "LogisticCalibration",
     "MonotonicHAL",
     "KNN",
     "LightCART",
@@ -397,6 +400,7 @@ explanation_algorithms <- data.frame(
     "KernelSHAP",
     "HALBasis",
     "Isotonic",
+    "KernelSHAP",
     "HALBasis",
     "KernelSHAP",
     "TreeSHAP",
@@ -426,6 +430,7 @@ explanation_algorithms <- data.frame(
     TRUE,
     FALSE,
     NA,
+    TRUE,
     TRUE,
     NA,
     FALSE,
@@ -457,6 +462,7 @@ explanation_algorithms <- data.frame(
     "Linear within a leaf, but the tree routes on the same features, so a leaf's coefficients account for only part of what the model did.",
     "A lasso over basis functions, exact where every selected basis reads one feature -- which needs max_degree = 1.",
     "One feature carries the whole deviation from the baseline.",
+    "One feature carries the whole deviation from the baseline, which KernelSHAP returns exactly.",
     "A lasso over basis functions, exact where every selected basis reads one feature -- which needs max_degree = 1.",
     "No parametric structure to read; distances are not additive in the features.",
     "TreeSHAP over a single tree is a short traversal and is exact.",
@@ -574,6 +580,7 @@ explanation_methods <- function(algorithm = NULL) {
 # model, but only these carry that guarantee. The first is the default.
 calibration_algorithms <- c(
   "Isotonic",
+  "LogisticCalibration",
   "MonotonicHAL"
 )
 

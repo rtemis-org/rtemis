@@ -51,7 +51,7 @@ classifier's score. A non-decreasing calibration map preserves the ranking
 of scores, and so AUC. Pass it to \link{calibrate} to use it instead of the
 default calibrator, \link{setup_Isotonic}.
 
-Relative to \code{Isotonic}, which is the other monotonic calibrator, this fits on
+Relative to \code{Isotonic}, which is another monotonic calibrator, this fits on
 the logit scale, so it does not saturate at 0 and 1 as the boundary bins of
 isotonic regression do; it can round to an endpoint in double precision
 when the input scores are extreme. At \code{smoothness_orders = 1} it

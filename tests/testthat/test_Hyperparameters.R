@@ -92,6 +92,7 @@ test_that("setup_LightRF() succeeds", {
   LightGBM = LightGBMHyperparameters,
   LightRuleFit = LightRuleFitHyperparameters,
   Isotonic = IsotonicHyperparameters,
+  LogisticCalibration = LogisticCalibrationHyperparameters,
   LinearSVM = LinearSVMHyperparameters,
   RadialSVM = RadialSVMHyperparameters,
   TabNet = TabNetHyperparameters,
@@ -368,6 +369,15 @@ test_that("setup_LightRuleFit() succeeds", {
 test_that("IsotonicHyperparameters() constructs from its property defaults", {
   # Defaults come from the PropertySpecs, so no argument is required.
   expect_s7_class(IsotonicHyperparameters(), IsotonicHyperparameters)
+})
+
+# setup_LogisticCalibration ----
+test_that("setup_LogisticCalibration() has no hyperparameters", {
+  hyperparameters <- setup_LogisticCalibration()
+  expect_s7_class(hyperparameters, LogisticCalibrationHyperparameters)
+  expect_false(needs_tuning(hyperparameters))
+  expect_null(hyperparameters[["ifw"]])
+  expect_error(setup_LogisticCalibration(ifw = TRUE), "unused argument")
 })
 
 # setup_Isotonic ----

@@ -1275,7 +1275,10 @@ supervised_outputs <- function(object, features) {
 #' `approach` was asked for, so the value function is always explicit.
 #'
 #' Not exact: shapr samples coalitions and Monte Carlo samples within them, so
-#' `@exact` is FALSE even where the sampling happens to be exhaustive.
+#' `@exact` is FALSE even where the sampling happens to be exhaustive. A model
+#' with one predictor is the exception. It has no coalitions, its predictor
+#' carries the whole deviation from the baseline under every value function, and
+#' shapr refuses it, so the contributions are computed here and are exact.
 #'
 #' @param object `Supervised` object.
 #' @param features tabular data: Cases to explain, already transformed.
@@ -1297,10 +1300,26 @@ kernel_shap <- function(
   config,
   verbosity = 1L
 ) {
-  check_dependencies("shapr")
   shap_require_background(background, "KernelSHAP")
   features <- as.data.frame(features)
   background <- as.data.frame(background)
+  if (ncol(features) == 1L) {
+    predicted <- supervised_outputs(object, features)
+    baseline <- unname(colMeans(supervised_outputs(object, background)))
+    return(list(
+      phi = lapply(seq_len(ncol(predicted)), function(k) {
+        matrix(
+          predicted[, k] - baseline[[k]],
+          ncol = 1L,
+          dimnames = list(NULL, names(features))
+        )
+      }),
+      baseline = baseline,
+      predicted = predicted,
+      exact = TRUE
+    ))
+  }
+  check_dependencies("shapr")
   approach <- if (identical(perturbation, "interventional")) {
     # shapr's spelling of "do not condition", which is the interventional value
     # function. `@approach` is gated to conditional runs for this reason.

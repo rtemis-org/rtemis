@@ -2061,6 +2061,10 @@ get_factor_names <- function(x) {
 #'   less accurate. Fitted probabilities are held at least `1 / (2 * n)` away
 #'   from 0 and 1, `n` being the number of calibration cases, so a block of
 #'   uniformly labeled cases does not assert certainty.
+#' * [setup_LogisticCalibration] fits a shift and a slope on the log-odds of the
+#'   probability. Two estimated values need fewer cases than isotonic
+#'   regression. It corrects probabilities that are too extreme, too moderate,
+#'   or wrong in their overall frequency, and no distortion of another shape.
 #' * [setup_MonotonicHAL] fits a monotonic Highly Adaptive Lasso on the logit
 #'   scale. At its default `smoothness_orders = 1` the map is continuous and
 #'   strictly increasing, so it preserves AUC exactly -- but the constraint
@@ -2072,7 +2076,7 @@ get_factor_names <- function(x) {
 #'   so it keeps the order of the cases. A tree or a forest of the risk score
 #'   does not.
 #'
-#' `data-raw/benchmark_calibrators.R` compares the two calibrators of a
+#' `data-raw/benchmark_calibrators.R` compares the calibrators of a
 #' classification.
 #'
 #' @return `CalibratedClassification`, `CalibratedSurvival`,

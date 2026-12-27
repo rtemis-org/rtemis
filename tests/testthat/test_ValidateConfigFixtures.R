@@ -196,6 +196,27 @@ test_that("a binary outcome held as 0/1 integers reads as regression", {
 })
 
 
+test_that("OUTCOME_TYPE_MISMATCH: an algorithm for classification alone", {
+  # rule: OUTCOME_TYPE_MISMATCH/algorithm-classifies-only
+  dat <- .regression_data(40L)
+  d <- .only(
+    validate_config(.config("LogisticCalibration"), data = dat),
+    "OUTCOME_TYPE_MISMATCH"
+  )
+  # `train()` refuses the same run.
+  expect_identical(d@severity, "error")
+  expect_identical(d@evidence[["data_task"]], "Regression")
+  expect_error(
+    train(
+      dat,
+      hyperparameters = setup_LogisticCalibration(),
+      verbosity = 0L
+    ),
+    class = "rtemis_unsupported_error"
+  )
+})
+
+
 # %% Survival outcomes ----
 .survival_data <- function(n = 40L) {
   set.seed(2026L)

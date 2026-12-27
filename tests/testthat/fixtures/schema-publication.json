@@ -397,6 +397,10 @@
         {
           "class": "XGBoostHyperparameters",
           "description": "XGBoost gradient boosting."
+        },
+        {
+          "class": "LogisticCalibrationHyperparameters",
+          "description": "Logistic calibration (intercept and slope on the log-odds)."
         }
       ]
     },

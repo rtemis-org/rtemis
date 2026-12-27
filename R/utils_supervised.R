@@ -154,6 +154,44 @@ positive_prob <- function(x) {
 } # /rtemis::positive_prob
 
 
+# %% probability_bound ----
+#' Least distance of a probability from 0 and 1
+#'
+#' `n` cases cannot resolve a probability finer than one case in `n`, so half a
+#' case is the smallest defensible distance from 0 and 1. The bound shrinks as
+#' the number of cases grows.
+#'
+#' @param n_cases Integer: Number of calibration cases.
+#'
+#' @return Numeric scalar.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+probability_bound <- function(n_cases) {
+  1 / (2 * n_cases)
+} # /rtemis::probability_bound
+
+
+# %% bound_probabilities ----
+#' Keep probabilities away from 0 and 1
+#'
+#' Every value beyond the bound moves to it, so the order of the values holds
+#' and values beyond it on the same side become equal.
+#'
+#' @param p Numeric vector: Probabilities.
+#' @param bound Numeric (0, 0.5): Least distance from 0 and 1.
+#'
+#' @return Numeric vector.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+bound_probabilities <- function(p, bound) {
+  pmin(pmax(p, bound), 1 - bound)
+} # /rtemis::bound_probabilities
+
+
 #' Convert probabilities to categorical (factor)
 #'
 #' @param x Numeric vector: Probabilities

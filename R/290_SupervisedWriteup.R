@@ -143,7 +143,7 @@ WriteupSection <- schema_class(
 #' trained supervised model, with the values and references the text uses and
 #' the review it draws on.
 #'
-#' @field algorithm Character \{"GLM", "GAM", "GLMNET", "GLMTree", "SPLS", "MARS", "LinearSVM", "RadialSVM", "CART", "Ranger", "LightCART", "LightRF", "LightGBM", "LightRuleFit", "BART", "Isotonic", "MLP", "TabNet", "KNN", "HAL", "MonotonicHAL", "LINAD", "LINADForest", "NNLS", "SuperLearner", "ModalityStacking", "ConditionalSuperLearner", "AFT", "XGBoost"\}:
+#' @field algorithm Character \{"GLM", "GAM", "GLMNET", "GLMTree", "SPLS", "MARS", "LinearSVM", "RadialSVM", "CART", "Ranger", "LightCART", "LightRF", "LightGBM", "LightRuleFit", "BART", "Isotonic", "MLP", "TabNet", "KNN", "HAL", "MonotonicHAL", "LINAD", "LINADForest", "NNLS", "SuperLearner", "ModalityStacking", "ConditionalSuperLearner", "AFT", "XGBoost", "LogisticCalibration"\}:
 #'   Algorithm of the model.
 #' @field type Character \{"Regression", "Classification"\}: Kind of supervised
 #'   learning.

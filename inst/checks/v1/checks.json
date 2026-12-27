@@ -2336,7 +2336,7 @@
           }
         ]
       },
-      "severity": "warning",
+      "severity": "error",
       "evidence": {
         "outcome": {
           "var": "bindings.outcome_name"
@@ -2421,7 +2421,7 @@
           true
         ]
       },
-      "severity": "warning",
+      "severity": "error",
       "evidence": {
         "outcome": {
           "var": "bindings.outcome_name"

@@ -108,6 +108,7 @@
     list(LightGBMHyperparameters, "setup_LightGBM"),
     list(LightRuleFitHyperparameters, "setup_LightRuleFit"),
     list(IsotonicHyperparameters, "setup_Isotonic"),
+    list(LogisticCalibrationHyperparameters, "setup_LogisticCalibration"),
     list(LinearSVMHyperparameters, "setup_LinearSVM"),
     list(RadialSVMHyperparameters, "setup_RadialSVM"),
     list(MLPHyperparameters, "setup_MLP"),

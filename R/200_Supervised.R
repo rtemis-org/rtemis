@@ -3835,6 +3835,43 @@ MLPModel <- new_class(
 ) # /rtemis::MLPModel
 
 
+# LogisticCalibrationModel ----
+#' LogisticCalibrationModel
+#'
+#' @description
+#' Class for logistic calibration models.
+#'
+#' @field intercept Numeric: Intercept on the log-odds scale.
+#' @field slope Numeric [0, Inf): Slope of the log-odds of the predicted
+#'   probability. At 0 the calibrated probability is the same for every case.
+#' @field bound Numeric (0, 0.5): Least distance from 0 and 1 to which a
+#'   predicted probability is held before its log-odds are taken.
+#'
+#' @author EDG
+#' @noRd
+LogisticCalibrationModel <- new_class(
+  name = "LogisticCalibrationModel",
+  package = "rtemis",
+  properties = list(
+    intercept = class_double,
+    slope = class_double,
+    bound = class_double
+  ),
+  validator = function(self) {
+    values <- list(self@intercept, self@slope, self@bound)
+    if (any(lengths(values) != 1L) || !all(is.finite(unlist(values)))) {
+      return("@intercept, @slope, and @bound must each be one finite number")
+    }
+    if (self@slope < 0) {
+      return("@slope must be at least 0")
+    }
+    if (self@bound <= 0 || self@bound >= 0.5) {
+      return("@bound must be greater than 0 and less than 0.5")
+    }
+  }
+) # /rtemis::LogisticCalibrationModel
+
+
 # LightRuleFit ----
 #' LightRuleFit
 #'

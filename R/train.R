@@ -1112,7 +1112,7 @@ train <- function(
 
     # IFW ----
     # Weight calculation must follow preprocessing since N cases may change.
-    if (type == "Classification" && hyperparameters[["ifw"]]) {
+    if (type == "Classification" && isTRUE(hyperparameters[["ifw"]])) {
       if (!is.null(weights)) {
         rtemis.core::abort(
           "Custom weights are defined, but IFW is set to TRUE.",

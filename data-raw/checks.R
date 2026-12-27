@@ -500,7 +500,8 @@ CHECKS_RULES <- list(
     slots = list(positive_class = "config.positive_class"),
     message = "Config declares classification (`positive_class` is '{positive_class}') but outcome '{outcome}' holds {outcome_dtype} values, which rtemis reads as regression."
   ),
-  # An algorithm that performs one task says the same thing about itself. A
+  # An algorithm that performs one task says the same thing about itself. An
+  # error, since `train()` refuses an outcome the algorithm does not support. A
   # hyperparameter that merely *implies* a task -- an objective, a family -- is
   # deliberately not read: each would need its own per-algorithm mapping, and a
   # wrong reading of one would reject a config that runs.
@@ -514,7 +515,7 @@ CHECKS_RULES <- list(
       " and does_classification === true and does_regression !== true"
     ),
     condition = "not outcome_is_categorical",
-    severity = "warning",
+    severity = "error",
     evidence = list(
       outcome = "outcome_name",
       outcome_dtype = "outcome_dtype",
@@ -534,7 +535,7 @@ CHECKS_RULES <- list(
       " and does_regression === true and does_classification !== true"
     ),
     condition = "outcome_is_categorical",
-    severity = "warning",
+    severity = "error",
     evidence = list(
       outcome = "outcome_name",
       outcome_dtype = "outcome_dtype",

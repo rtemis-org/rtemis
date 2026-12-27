@@ -1944,6 +1944,20 @@ test_that("train() Isotonic Classification succeeds", {
   expect_s7_class(cmod_iso, Classification)
 })
 
+# --- LogisticCalibration ----------------------------------------------------------------------------
+## {LogisticCalibration}[train]<Classification> ----
+mod_c_logcal <- train(
+  data.frame(p = plogis(dat[["x"]]), y = dat[["y"]]),
+  hyperparameters = setup_LogisticCalibration(),
+  verbosity = 0L
+)
+test_that("train() LogisticCalibration Classification succeeds", {
+  expect_s7_class(mod_c_logcal, Classification)
+  # The second level is the positive class.
+  p <- positive_prob(mod_c_logcal@predicted_prob_training)
+  expect_gt(mean(p[dat[["y"]] == "b"]), mean(p[dat[["y"]] == "a"]))
+})
+
 # --- Ranger ---------------------------------------------------------------------------------------
 ## {Ranger}[train]<Regression> ----
 mod_r_ranger <- train(

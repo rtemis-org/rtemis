@@ -483,7 +483,7 @@ SUPERVISED_FEATURE_DTYPES <- c("integer", "number", "categorical")
 # %% check_outcome_type ----
 #' Is the outcome the kind of column this config predicts?
 #'
-#' Two independent ways the pair can disagree, and only the first is fatal:
+#' Two independent ways the pair can disagree:
 #'
 #' - The column is a type rtemis cannot use as an outcome at all. A character
 #'   column is the common case: it looks categorical but `check_supervised()`
@@ -491,9 +491,10 @@ SUPERVISED_FEATURE_DTYPES <- c("integer", "number", "categorical")
 #'   class and a character vector has none.
 #' - The config declares a task the column cannot serve. `positive_class` is a
 #'   binary-classification setting, so it names a factor level; on a numeric
-#'   outcome rtemis infers regression and the setting does not apply. An
-#'   algorithm that performs only one of the two tasks declares its task the
-#'   same way. A warning, because the run completes with the setting ignored.
+#'   outcome rtemis infers regression and the setting does not apply: a
+#'   warning, because the run completes with the setting ignored. An algorithm
+#'   that performs only one of the two tasks declares its task the same way: an
+#'   error, because `train()` refuses the run.
 #'
 #' @param profile `DataProfile` object for the dataset.
 #' @param outcome_name Character or NULL: The outcome column.
@@ -534,11 +535,12 @@ check_outcome_type <- function(profile, outcome_name, parts) {
     survival_only,
     list(new_diagnostic(
       code = "OUTCOME_TYPE_MISMATCH",
-      # A warning: `train()` ignores `positive_class` on a numeric outcome and
-      # completes. A recipe reused across a classification and a regression
+      # A warning for `positive_class`, which `train()` ignores on a numeric
+      # outcome. A recipe reused across a classification and a regression
       # dataset reaches this case. The task follows the outcome, which can differ
-      # from the task the config states.
-      severity = "warning",
+      # from the task the config states. An error for an algorithm that does not
+      # perform the outcome's task, which `train()` refuses.
+      severity = if (is.null(parts[["positive_class"]])) "error" else "warning",
       message = paste0(
         "Config declares ",
         tolower(declared),

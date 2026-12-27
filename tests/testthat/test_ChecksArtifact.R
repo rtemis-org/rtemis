@@ -233,34 +233,26 @@ test_that("every rule in the artifact has a fixture", {
   src <- readLines(test_path("test_ValidateConfigFixtures.R"))
   marked <- trimws(sub("^.*# rule:", "", grep("# rule:", src, value = TRUE)))
 
-  # Two rules have no reachable fixture, and the reason is checked rather than
-  # asserted below: they read an algorithm that performs classification alone or
-  # regression alone, and no algorithm in the table does.
-  unreachable <- c(
-    "OUTCOME_TYPE_MISMATCH/algorithm-classifies-only",
-    "OUTCOME_TYPE_MISMATCH/algorithm-regresses-only"
-  )
+  # One rule has no reachable fixture, and the reason is checked rather than
+  # asserted below: it reads an algorithm that performs regression without
+  # classification, and no algorithm in the table does.
+  unreachable <- "OUTCOME_TYPE_MISMATCH/algorithm-regresses-only"
   expect_true(all(unreachable %in% ids))
   expect_setequal(marked, setdiff(ids, unreachable))
   expect_false(anyDuplicated(setdiff(marked, marked[duplicated(marked)])) > 0L)
 })
 
 
-test_that("the unreachable rules are unreachable for the stated reason", {
-  # The exemption above holds only while every algorithm performs both of these
-  # tasks or neither, as a survival-only algorithm does. Adding a
-  # classification-only or regression-only algorithm makes those two rules
-  # reachable, and this fails until they have fixtures.
-  one_sided <- xor(
-    as.logical(supervised_algorithms[["classification"]]),
-    as.logical(supervised_algorithms[["regression"]])
-  )
-  expect_false(
-    any(one_sided, na.rm = TRUE),
-    info = paste(
-      "one-sided algorithms now exist:",
-      paste(supervised_algorithms[["name"]][which(one_sided)], collapse = ", ")
-    )
+test_that("the unreachable rule is unreachable for the stated reason", {
+  # The exemption above holds only while every algorithm that performs
+  # regression also performs classification. An algorithm for regression without
+  # classification makes the rule reachable, and this fails until it has a
+  # fixture.
+  regression_only <- as.logical(supervised_algorithms[["regression"]]) &
+    !as.logical(supervised_algorithms[["classification"]])
+  expect_identical(
+    supervised_algorithms[["name"]][which(regression_only)],
+    character()
   )
 })
 

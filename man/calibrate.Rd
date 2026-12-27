@@ -18,7 +18,7 @@ calibrate(
 object: Model to calibrate, as \code{train()} returned it.}
 
 \item{hyperparameters}{Optional \code{Hyperparameters} object: Setup using one of
-the \verb{setup_*} functions. Defines the algorithm used to train the calibrator.
+the \verb{setup_*} functions. Defines the algorithm of the calibrator.
 NULL uses \link{setup_Isotonic} for a classification and \link{setup_AFT} for a
 survival model.}
 
@@ -58,8 +58,8 @@ alone.
 \strong{Three sets of cases.} The model is trained on the first set, the
 calibrator on the second, and both are assessed on the third. The training
 set of \code{x} is refused as calibration cases, because a model fits it more
-closely than new cases. The test set of \code{x} can calibrate it, but can no
-longer assess it: the result then has no calibrated test metrics. Both are
+closely than new cases. The test set of \code{x} can calibrate it, but cannot also
+assess it: the result then has no calibrated test metrics. Both are
 recognized where the cases are the whole set in its order.
 
 \strong{Resampled models.} Each model is calibrated on its own test cases, with a
@@ -109,6 +109,10 @@ with a few hundred, it can make probabilities that were nearly calibrated
 less accurate. Fitted probabilities are held at least \code{1 / (2 * n)} away
 from 0 and 1, \code{n} being the number of calibration cases, so a block of
 uniformly labeled cases does not assert certainty.
+\item \link{setup_LogisticCalibration} fits a shift and a slope on the log-odds of the
+probability. Two estimated values need fewer cases than isotonic
+regression. It corrects probabilities that are too extreme, too moderate,
+or wrong in their overall frequency, and no distortion of another shape.
 \item \link{setup_MonotonicHAL} fits a monotonic Highly Adaptive Lasso on the logit
 scale. At its default \code{smoothness_orders = 1} the map is continuous and
 strictly increasing, so it preserves AUC exactly -- but the constraint
@@ -121,7 +125,7 @@ so it keeps the order of the cases. A tree or a forest of the risk score
 does not.
 }
 
-\code{data-raw/benchmark_calibrators.R} compares the two calibrators of a
+\code{data-raw/benchmark_calibrators.R} compares the calibrators of a
 classification.
 }
 

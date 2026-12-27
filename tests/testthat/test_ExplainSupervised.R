@@ -1730,6 +1730,26 @@ test_that("a one-predictor model gives the whole deviation to its predictor", {
 })
 
 
+test_that("KernelSHAP explains a model with one predictor, class by class", {
+  # shapr refuses a single feature; the contributions need no estimation.
+  x <- explain(
+    train(
+      iris[, c("Petal.Length", "Species")],
+      hyperparameters = setup_CART(),
+      verbosity = 0L
+    ),
+    iris[c(1, 60, 140), "Petal.Length", drop = FALSE],
+    background = iris[, "Petal.Length", drop = FALSE],
+    config = setup_SHAP(estimator = "kernel"),
+    verbosity = 0L
+  )
+  expect_identical(x@estimator, "KernelSHAP")
+  expect_true(x@exact)
+  expect_length(x@phi, 3L)
+  expect_additive(x)
+})
+
+
 # %% ConditionalSuperLearner ----
 # Two regimes an oracle can separate: the effect of `a` flips with `b`. One
 # fit serves both tests below.
