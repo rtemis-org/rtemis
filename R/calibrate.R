@@ -66,6 +66,9 @@ ISOTONIC_MIN_CASES <- 1000L
 #' @keywords internal
 #' @noRd
 default_calibrator <- function(type, n_cases) {
+  # For a survival model, no distribution of AFT gives a lower integrated Brier
+  # score than its default "weibull" by 0.001 or more, with 100 to 1,000 cases
+  # (`data-raw/benchmark_survival_calibrators.R`).
   get_default_hyperparameters(
     if (type == "Survival") {
       "AFT"

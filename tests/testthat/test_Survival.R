@@ -432,6 +432,168 @@ test_that("AFT predicts where a training set lacks a factor level", {
   expect_false(anyNA(predict(model, features(dat_test))@median_time))
 })
 
+# Two sets with few events where `survreg()` stops far from the maximum of the
+# likelihood: the first with a warning, the second without one.
+few_events <- function(warns) {
+  if (warns) {
+    set.seed(8)
+    time <- sort(ceiling(rlnorm(40, 5, 1.5)))
+    return(data.frame(
+      time = time,
+      event = seq_along(time) %in% c(30, 34, 37),
+      x = rnorm(40)
+    ))
+  }
+  # fmt: skip
+  data.frame(
+    time = c(
+      44, 47, 55, 57, 63, 63, 64, 74, 76, 90, 91, 116, 124, 130, 131, 135, 136,
+      138, 146, 152, 154, 159, 162, 174, 175, 197, 200, 200, 225, 229, 236, 249,
+      253, 255, 281, 288, 322, 328, 332, 347
+    ),
+    event = seq_len(40L) %in% c(6L, 18L, 27L),
+    x = c(
+      -1.1, -0.7, -1.4, -0.4, -0.4, 0.3, -0.1, -0.1, -0.9, -1, -1.2, 1.9, -0.6,
+      -2, -0.5, -1, 0.2, 0.8, 1.4, 0.1, 0.9, 0.2, -0.3, -0.8, -0.6, 1.1, -0.4,
+      0.6, 1.2, 0, 0.3, -2.2, -0.3, 1.5, -0.6, -1.3, -0.8, -1.2, 0.2, 0.3
+    )
+  )
+}
+
+test_that("AFT reaches the maximum of the likelihood with few events", {
+  for (warns in c(TRUE, FALSE)) {
+    dat <- few_events(warns)
+    fit <- function() {
+      survival::survreg(survival::Surv(time, event) ~ x, data = dat)
+    }
+    if (warns) {
+      expect_warning(direct <- fit(), "did not converge")
+    } else {
+      expect_no_warning(direct <- fit())
+    }
+    expect_no_warning(
+      model <- train(
+        set_survival_outcome(dat, time = "time", event = "event"),
+        hyperparameters = setup_AFT(),
+        verbosity = 0L
+      )
+    )
+    expect_gt(abs(log(direct[["scale"]] / model@model[["scale"]])), 1)
+    negative_log_likelihood <- function(p) {
+      shape <- 1 / exp(p[3])
+      scale <- exp(p[1] + p[2] * dat[["x"]])
+      -sum(ifelse(
+        dat[["event"]],
+        dweibull(dat[["time"]], shape, scale, log = TRUE),
+        pweibull(dat[["time"]], shape, scale, lower.tail = FALSE, log.p = TRUE)
+      ))
+    }
+    optimum <- optim(
+      c(log(max(dat[["time"]])), 0, 0),
+      negative_log_likelihood,
+      control = list(maxit = 5000L, reltol = 1e-12)
+    )
+    expect_equal(
+      model@model[["loglik"]][[2L]],
+      -optimum[["value"]],
+      tolerance = 1e-6
+    )
+    expect_equal(
+      c(coef(model@model), log(model@model[["scale"]])),
+      optimum[["par"]],
+      tolerance = 1e-3,
+      ignore_attr = TRUE
+    )
+  }
+})
+
+test_that("the log-likelihood of an AFT model is that of survreg()", {
+  dat <- as.data.frame(features(dat_train))
+  dat[["y"]] <- as_Surv(outcome(dat_train))
+  weights <- rep(c(1, 3), length.out = nrow(dat))
+  for (distribution in AFT_DISTRIBUTIONS) {
+    model <- survival::survreg(
+      y ~ .,
+      data = dat,
+      weights = weights,
+      dist = distribution
+    )
+    expect_equal(
+      aft_log_likelihood(model, dat[["y"]], weights),
+      model[["loglik"]][[2L]]
+    )
+  }
+})
+
+test_that("AFT keeps the case weights", {
+  weights <- rep(c(1, 3), length.out = nrow(dat_train))
+  model <- train(
+    dat_train,
+    weights = weights,
+    hyperparameters = setup_AFT(),
+    verbosity = 0L
+  )
+  dat <- as.data.frame(features(dat_train))
+  dat[["y"]] <- as_Surv(outcome(dat_train))
+  reference <- survival::survreg(y ~ ., data = dat, weights = weights)
+  expect_equal(coef(model@model), coef(reference), ignore_attr = TRUE)
+})
+
+test_that("a GLMNET survival model finds the effect of a predictor far from 0", {
+  skip_if_not_installed("glmnet")
+  set.seed(1)
+  n <- 400L
+  year <- 1800 + runif(n, 0, 60)
+  z <- rbinom(n, 1L, 0.4)
+  time <- rexp(n, exp(0.03 * (year - 1830) + 0.7 * z) / 10)
+  censoring <- rexp(n, 1 / 20)
+  dat <- set_survival_outcome(
+    data.frame(
+      year = year,
+      z = z,
+      time = pmin(time, censoring),
+      event = time <= censoring
+    ),
+    time = "time",
+    event = "event"
+  )
+  model <- train(
+    dat,
+    hyperparameters = setup_GLMNET(lambda = 1e-5),
+    verbosity = 0L
+  )
+  reference <- survival::coxph(as_Surv(outcome(dat)) ~ year + z)
+  expect_equal(
+    as.numeric(coef(model@model)),
+    unname(coef(reference)),
+    tolerance = 0.01
+  )
+})
+
+test_that("a diverged GLMNET survival model raises an error", {
+  solution <- list(lambda = 0.01, dev.ratio = 0.2)
+  expect_no_error(check_cox_solution(solution))
+  for (explained in c(-101, 434, NA)) {
+    solution[["dev.ratio"]] <- explained
+    expect_error(
+      check_cox_solution(solution),
+      "diverged at `lambda` = 0.01",
+      class = "rtemis_runtime_error"
+    )
+  }
+  # `cv.glmnet()` returns a path; the solution it predicts with is checked.
+  chosen <- structure(
+    list(
+      lambda.1se = 0.1,
+      glmnet.fit = list(lambda = c(0.2, 0.1, 0.05), dev.ratio = c(0, 0.1, -9))
+    ),
+    class = "cv.glmnet"
+  )
+  expect_no_error(check_cox_solution(chosen))
+  chosen[["lambda.1se"]] <- 0.05
+  expect_error(check_cox_solution(chosen), class = "rtemis_runtime_error")
+})
+
 test_that("AFT refuses an outcome that is not survival", {
   expect_error(
     train(iris, hyperparameters = setup_AFT(), verbosity = 0L),

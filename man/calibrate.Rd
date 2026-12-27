@@ -134,7 +134,10 @@ algorithm calibrates all its models. The limit comes from a benchmark on
 public data sets, \code{data-raw/benchmark_calibrators.R} in the source
 repository: logistic calibration had the lower mean Brier score with up to
 500 cases, and isotonic regression with 1,000 or more, where the difference
-was smaller.
+was smaller. For a survival model, \code{data-raw/benchmark_survival_calibrators.R}
+found mean integrated Brier scores within 0.001 of each other for the
+distributions "weibull", "lognormal", and "loglogistic" of \link{setup_AFT} and for
+a Cox model of the risk score, with 100 to 1,000 cases.
 }
 
 \examples{

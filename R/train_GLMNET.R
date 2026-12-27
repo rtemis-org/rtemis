@@ -81,6 +81,9 @@ fit_by_name <- function(fun, args) {
 #' repeated along the path of larger penalties, of which the last solution is
 #' kept.
 #'
+#' A Cox model takes the path at once: `glmnet::glmnet()` can report that a fit
+#' from zero coefficients converged when its solution is far from the optimum.
+#'
 #' @param fit_args Named list: Arguments of `glmnet::glmnet()` except `lambda`.
 #' @param lambda Numeric scalar: Penalty.
 #'
@@ -114,13 +117,16 @@ glmnet_at_lambda <- function(fit_args, lambda) {
     length(model[["lambda"]]) > 0L &&
       isTRUE(all.equal(min(model[["lambda"]]), lambda))
   }
-  model <- fit(lambda)
-  check_inherits(model, "glmnet")
-  if (model[["jerr"]] == 0L && reached(model)) {
-    return(model)
+  if (!identical(fit_args[["family"]], "cox")) {
+    model <- fit(lambda)
+    check_inherits(model, "glmnet")
+    if (model[["jerr"]] == 0L && reached(model)) {
+      return(model)
+    }
   }
   path <- fit(NULL)[["lambda"]]
   model <- fit(c(path[path > lambda], lambda))
+  check_inherits(model, "glmnet")
   if (model[["jerr"]] != 0L || !reached(model)) {
     rtemis.core::abort(
       "GLMNET did not converge at `lambda` = ",
@@ -131,6 +137,43 @@ glmnet_at_lambda <- function(fit_args, lambda) {
   }
   last_glmnet_solution(model)
 } # /rtemis::glmnet_at_lambda
+
+
+# %% check_cox_solution ----
+#' Refuse a Cox solution of glmnet that diverged
+#'
+#' `glmnet::glmnet()` can return a diverged solution without an error or a
+#' warning. The fraction of the null deviance that a solution explains lies in
+#' \[0, 1\], and a diverged solution leaves that range.
+#'
+#' @param model `glmnet` or `cv.glmnet` object of the family "cox". A
+#' `cv.glmnet` object is checked at `lambda.1se`, the penalty it predicts at.
+#'
+#' @return `model`, invisibly.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+check_cox_solution <- function(model) {
+  if (inherits(model, "cv.glmnet")) {
+    lambda <- model[["lambda.1se"]]
+    explained <- model[["glmnet.fit"]][["dev.ratio"]][
+      match(lambda, model[["glmnet.fit"]][["lambda"]])
+    ]
+  } else {
+    lambda <- model[["lambda"]]
+    explained <- model[["dev.ratio"]]
+  }
+  if (!isTRUE(explained > -1e-8 && explained < 1 + 1e-8)) {
+    rtemis.core::abort(
+      "The Cox model of GLMNET diverged at `lambda` = ",
+      format(lambda),
+      ".\nUse a larger `lambda`, or remove predictors that few events inform.",
+      class = "rtemis_runtime_error"
+    )
+  }
+  invisible(model)
+} # /rtemis::check_cox_solution
 
 
 # %% last_glmnet_solution ----
@@ -303,8 +346,16 @@ method(train_, GLMNETHyperparameters) <- function(
       info('Updated hyperparameters[["penalty_factor"]] to all 1s.')
     }
   }
+  # A Cox model has no intercept, and glmnet does not center its predictors. A
+  # predictor far from 0, such as a year, then stops the descent before the
+  # optimum. Centering changes no coefficient, so predictions take the
+  # predictors as they are.
   fit_args <- list(
-    x = xm,
+    x = if (type == "Survival") {
+      sweep(xm, 2L, colMeans(xm), check.margin = FALSE)
+    } else {
+      xm
+    },
     y = if (type == "Survival") as_Surv(outcome(x)) else outcome(x),
     family = family,
     weights = weights,
@@ -331,6 +382,7 @@ method(train_, GLMNETHyperparameters) <- function(
   }
   model[["rtemis_coding"]] <- coding
   if (type == "Survival") {
+    check_cox_solution(model)
     model[["rtemis_baseline"]] <- baseline_hazard(
       outcome(x),
       lp = predict(model, newx = xm, type = "link")[, 1L],

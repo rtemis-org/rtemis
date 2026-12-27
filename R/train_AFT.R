@@ -46,14 +46,16 @@ method(train_, AFTHyperparameters) <- function(
   x[[NCOL(x)]] <- as_Surv(y)
 
   # Train ----
-  model <- survival::survreg(
+  model <- survreg_converged(
     as.formula(make_formula(x)),
     data = x,
     weights = weights %||% rep(1, NROW(x)),
-    dist = hyperparameters[["distribution"]]
+    distribution = hyperparameters[["distribution"]]
   )
-  check_inherits(model, "survreg")
-  if (!all(is.finite(c(model[["scale"]], model[["linear.predictors"]])))) {
+  if (
+    is.null(model) ||
+      !all(is.finite(c(model[["scale"]], model[["linear.predictors"]])))
+  ) {
     rtemis.core::abort(
       "The AFT model did not converge to finite estimates.\n",
       "Use fewer predictors, or a regularized model with `setup_GLMNET()`.",
@@ -62,6 +64,124 @@ method(train_, AFTHyperparameters) <- function(
   }
   list(model = model, preprocessor = NULL)
 } # /rtemis::train_.AFTHyperparameters
+
+
+# %% survreg_converged ----
+#' Fit an accelerated failure time model that converges
+#'
+#' `survival::survreg()` takes its start values from the times without regard to
+#' censoring. With few events its scale can fall to 0, with a warning or without
+#' one, and the log-likelihood it reports is then not that of its estimates. Such
+#' a fit is repeated from the estimates of the exponential model.
+#'
+#' @param formula Formula: Outcome and predictors.
+#' @param data data.frame: Training set, with the `Surv` outcome last.
+#' @param weights Numeric vector: Case weights.
+#' @param distribution Character: Distribution of the time to event.
+#'
+#' @return `survreg` object, or NULL where neither fit converges.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+survreg_converged <- function(formula, data, weights, distribution) {
+  # `survreg()` evaluates `weights` in the environment of the formula, which the
+  # model keeps.
+  environment(formula) <- list2env(
+    list(weights = weights),
+    parent = globalenv()
+  )
+  times <- data[[NCOL(data)]]
+  # NULL for a fit that did not converge. Any other warning reaches the user.
+  fit <- function(distribution, init = NULL) {
+    converged <- TRUE
+    model <- withCallingHandlers(
+      survival::survreg(
+        formula,
+        data = data,
+        weights = weights,
+        dist = distribution,
+        init = init
+      ),
+      warning = function(w) {
+        if (grepl("did not converge", conditionMessage(w), fixed = TRUE)) {
+          converged <<- FALSE
+          invokeRestart("muffleWarning")
+        }
+      }
+    )
+    check_inherits(model, "survreg")
+    attained <- aft_log_likelihood(model, times, weights)
+    if (converged && isTRUE(all.equal(model[["loglik"]][[2L]], attained))) {
+      model
+    }
+  }
+  model <- fit(distribution)
+  if (!is.null(model) || distribution == "exponential") {
+    return(model)
+  }
+  start <- fit("exponential")
+  if (is.null(start)) {
+    return(NULL)
+  }
+  coefficients <- stats::coef(start)
+  # An aliased term has no estimate and contributes nothing.
+  coefficients[is.na(coefficients)] <- 0
+  # The last start value is the logarithm of the scale, with the highest
+  # likelihood at these coefficients.
+  start[["dist"]] <- distribution
+  log_scale <- stats::optimize(
+    function(log_scale) {
+      start[["scale"]] <- exp(log_scale)
+      max(aft_log_likelihood(start, times, weights), -.Machine[["double.xmax"]])
+    },
+    interval = c(-5, 3),
+    maximum = TRUE
+  )[["maximum"]]
+  fit(distribution, init = c(coefficients, log_scale))
+} # /rtemis::survreg_converged
+
+
+# %% aft_log_likelihood ----
+#' Log-likelihood of an accelerated failure time model
+#'
+#' @param model `survreg` object.
+#' @param y `Surv` object: Right-censored training outcome.
+#' @param weights Numeric vector: Case weights.
+#'
+#' @return Numeric scalar: Log-likelihood of the estimates of `model`.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+aft_log_likelihood <- function(model, y, weights) {
+  log_time <- log(y[, 1L])
+  event <- y[, 2L] == 1
+  scale <- model[["scale"]]
+  z <- (log_time - model[["linear.predictors"]]) / scale
+  # Logarithms of the density and of the survival function of the error.
+  error <- switch(
+    model[["dist"]],
+    weibull = ,
+    exponential = list(density = z - exp(z), survival = -exp(z)),
+    lognormal = list(
+      density = stats::dnorm(z, log = TRUE),
+      survival = stats::pnorm(z, lower.tail = FALSE, log.p = TRUE)
+    ),
+    loglogistic = list(
+      density = stats::dlogis(z, log = TRUE),
+      survival = stats::plogis(z, lower.tail = FALSE, log.p = TRUE)
+    )
+  )
+  sum(
+    weights *
+      ifelse(
+        event,
+        error[["density"]] - log(scale) - log_time,
+        error[["survival"]]
+      )
+  )
+} # /rtemis::aft_log_likelihood
 
 
 # %% survival_super.class_survreg ----
