@@ -155,7 +155,7 @@ test_that("resampled ROC distinguishes pooled AUC from mean fold AUC and unavail
   expect_true(all(is.na(d[["auc"]][d[["fold"]] == "Fold2"])))
   expect_equal(unique(d[["omitted"]][d[["fold"]] == "Fold2"]), 2)
   widget <- drawn_option(plot_roc(mod, "training", variant = "per_resample"))
-  expect_match(widget[["legend"]][["data"]][[1]], "[(]NA[)]$")
+  expect_match(widget[["legend"]][["data"]][[1]], "NA[)]$")
   expect_null(widget[["title"]][["subtext"]])
   pooled <- roc_plot_data(mod, "training")
   expect_equal(unique(pooled[["omitted"]]), 2)

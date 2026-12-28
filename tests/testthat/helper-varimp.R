@@ -39,6 +39,10 @@ drawn_bars <- function(widget) {
 # @rtemis/draw builds it, with every JSON array a list as an option built in R
 # holds it.
 drawn_option <- function(widget) {
+  # rtemis.draw 0.5.4 builds the option in R.
+  if (!is.null(widget[["x"]][["option"]])) {
+    return(widget[["x"]][["option"]])
+  }
   testthat::skip_if(!nzchar(Sys.which("node")), "Node.js not found")
   rtemis.draw::echarts_option(widget, simplify = FALSE)
 }
