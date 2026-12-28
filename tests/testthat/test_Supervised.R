@@ -1899,6 +1899,30 @@ test_that("train() TabNet names a constant predictor", {
   )
 })
 
+## {TabNet}[train]<Classification> /\\Error case weights ----
+test_that("train() TabNet refuses case weights and ifw", {
+  skip_if_not(torch_available())
+  expect_error(
+    train(
+      datr_train,
+      weights = rep(1, NROW(datr_train)),
+      hyperparameters = setup_TabNet(epochs = 1L),
+      verbosity = 0L
+    ),
+    "do not pass `weights`",
+    class = "rtemis_unsupported_error"
+  )
+  expect_error(
+    train(
+      datc2_train,
+      hyperparameters = setup_TabNet(epochs = 1L, ifw = TRUE),
+      verbosity = 0L
+    ),
+    "Set `ifw = FALSE`",
+    class = "rtemis_unsupported_error"
+  )
+})
+
 ## {TabNet}[train]<Classification> ----
 if (torch_available()) {
   mod_c_tabnet <- train(

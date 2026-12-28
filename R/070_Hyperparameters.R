@@ -6713,6 +6713,9 @@ TabNetHyperparameters <- schema_class(
 #'
 #' Setup hyperparameters for TabNet training.
 #'
+#' `tabnet` takes no case weights, so `ifw` cannot be honored: enabling it, or
+#' passing `weights` to [train], makes training abort.
+#'
 # Get more information from [tabnet::tabnet_config]
 #'
 #' @param batch_size (Tunable) Integer [1, Inf): Batch size.

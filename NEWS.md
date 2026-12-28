@@ -20,6 +20,7 @@
 - `conformal()`, `explain()`, and `bias_variance()` refuse cases with missing predictors for every algorithm that takes none in training.
 - `conformal()` refuses a calibration case without an outcome or a prediction.
 - `train()` refuses a constant numeric predictor for MLP and TabNet, which standardize it, and names the column.
+- `train()` refuses `weights` and `ifw = TRUE` for TabNet, since tabnet accepts case weights and does not use them.
 - `train()` refuses a predictor of class `integer64`, which backends read as other numbers.
 - `predict()` on a Ranger or BART model reports the cases whose factor level is absent from training, as one-hot encoding does.
 - `get_predictions(calibrated = TRUE)` returns the calibrated predictions of a resampled classification, and its calibrated confusion matrices are counted from them.
