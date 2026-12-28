@@ -528,6 +528,7 @@ check_survival_times <- function(times, object) {
 #' censoring.
 #'
 #' @param y `survival_outcome` vector or `SurvivalOutcome` object.
+#' @param weights Optional Numeric: Case weights.
 #'
 #' @return Function of `(times, before)`: the probability of being uncensored
 #'   at `times`, or immediately before them where `before` is TRUE.
@@ -535,16 +536,25 @@ check_survival_times <- function(times, object) {
 #' @author EDG
 #' @keywords internal
 #' @noRd
-censoring_survival <- function(y) {
+censoring_survival <- function(y, weights = NULL) {
   time <- survival_time(y)
   censored <- survival_event(y) == 0
   distinct <- sort(unique(time))
   position <- match(time, distinct)
-  n_censored <- tabulate(position[censored], nbins = length(distinct))
-  n_events <- tabulate(position[!censored], nbins = length(distinct))
-  at_risk <- rev(cumsum(rev(n_censored + n_events))) - n_events
+  weights <- weights %||% rep(1, length(time))
+  known <- !is.na(position)
+  at_each_time <- unname(rowsum(
+    cbind(weights * censored, weights)[known, , drop = FALSE],
+    position[known]
+  ))
+  n_censored <- at_each_time[, 1L]
+  # The cases with a later time, and those censored at this one. Added rather
+  # than subtracted from a total, so that the hazard at the last time is
+  # exactly 1 with fractional weights.
+  later <- rev(cumsum(rev(at_each_time[, 2L])))[-1L]
+  at_risk <- c(later, 0) + n_censored
   # A time with events only has no risk set for censoring and no step.
-  hazard <- ifelse(n_censored > 0L, n_censored / at_risk, 0)
+  hazard <- ifelse(n_censored > 0, n_censored / at_risk, 0)
   probability <- c(1, cumprod(1 - hazard))
   function(times, before = FALSE) {
     probability[findInterval(times, distinct, left.open = before) + 1L]

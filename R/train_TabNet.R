@@ -14,6 +14,7 @@
 #' @param weights NULL: tabnet takes no case weights, and any other value is refused.
 #' @param dat_validation Optional tabular data: Not used -- tabnet stops early on
 #'   the `valid_split` part of the training set.
+#' @param weights_validation Optional Numeric vector: Not used.
 #' @param verbosity Integer: Verbosity level.
 #'
 #' @return Object of class `TabNet`.
@@ -26,6 +27,7 @@ method(train_, TabNetHyperparameters) <- function(
   x,
   weights = NULL,
   dat_validation = NULL,
+  weights_validation = NULL,
   execution_config = setup_FutureExecution(),
   verbosity = 1L
 ) {

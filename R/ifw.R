@@ -45,3 +45,42 @@ ifw <- function(y, type = c("case_weights", "class_weights"), verbosity = 1L) {
   }
   out
 } # /rtemis::ifw
+
+
+# %% ifw_case_weights ----
+#' Inverse frequency case weights of the training and the validation cases
+#'
+#' The class weights come from the training outcome alone, so that a validation
+#' loss weights the classes as the objective of the fit does.
+#'
+#' @param y Factor: Training outcome.
+#' @param y_validation Optional Factor: Validation outcome, with the levels of
+#'   `y`.
+#' @param verbosity Integer: Verbosity level.
+#'
+#' @return Named list of Numeric: `weights`, and `weights_validation`, NULL
+#'   without a validation outcome.
+#'
+#' @keywords internal
+#' @noRd
+#' @author EDG
+ifw_case_weights <- function(y, y_validation = NULL, verbosity = 1L) {
+  absent <- setdiff(levels(y), as.character(unique(y)))
+  if (length(absent) > 0L) {
+    rtemis.core::abort(
+      "Inverse frequency weighting must have a training case of every class; ",
+      ngettext(length(absent), "class ", "classes "),
+      paste0("'", absent, "'", collapse = ", "),
+      " had none.\nSet `ifw = FALSE`, stratify the resampling on the outcome, ",
+      "or remove the level with `droplevels()` where no case has it.",
+      class = c("rtemis_value_error", "rtemis_data_error")
+    )
+  }
+  class_weights <- ifw(y, type = "class_weights", verbosity = verbosity)
+  list(
+    weights = unname(class_weights[as.character(y)]),
+    weights_validation = if (!is.null(y_validation)) {
+      unname(class_weights[as.character(y_validation)])
+    }
+  )
+} # /rtemis::ifw_case_weights

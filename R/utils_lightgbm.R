@@ -13,6 +13,8 @@
 #' @param dat_validation Optional tabular data: Validation set.
 #' @param type Character: "Classification" or "Regression".
 #' @param weights Optional numeric vector: Case weights for training data.
+#' @param weights_validation Optional numeric vector: Case weights for
+#'   validation data.
 #' @param verbosity Integer: Verbosity level.
 #'
 #' @return Named list with elements:
@@ -28,6 +30,7 @@ prepare_lgb_data <- function(
   dat_validation = NULL,
   type,
   weights = NULL,
+  weights_validation = NULL,
   verbosity = 1L
 ) {
   # Factor-to-integer preprocessing ----
@@ -55,7 +58,8 @@ prepare_lgb_data <- function(
     lightgbm::lgb.Dataset(
       data = as.matrix(features(dat_validation)),
       categorical_feature = factor_index,
-      label = outcome(dat_validation)
+      label = outcome(dat_validation),
+      weight = weights_validation
     )
   }
 

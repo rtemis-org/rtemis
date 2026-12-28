@@ -141,6 +141,7 @@ restore_bart <- function(model) {
 #' @param weights Numeric vector: Case weights. Scale the residual variance;
 #' not supported under the "cloglog" link.
 #' @param dat_validation Optional tabular data: Not used for BART.
+#' @param weights_validation Optional Numeric vector: Not used.
 #' @param execution_config `ExecutionConfig` object: Not used for BART, which
 #' threads internally using `n_workers`.
 #' @param verbosity Integer: If > 0, print messages.
@@ -156,6 +157,7 @@ method(train_, BARTHyperparameters) <- function(
   x,
   weights = NULL,
   dat_validation = NULL,
+  weights_validation = NULL,
   execution_config = setup_FutureExecution(),
   verbosity = 1L
 ) {

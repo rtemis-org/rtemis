@@ -597,6 +597,8 @@ mlp_preprocessor_config <- function(embeddings) {
 #' @param weights Numeric vector: Case weights.
 #' @param dat_validation Optional tabular data: Validation set for early
 #' stopping.
+#' @param weights_validation Optional Numeric vector: Case weights of `dat_validation`, which weight
+#' the validation loss.
 #' @param execution_config `ExecutionConfig` object: Its `device` sets the
 #' compute device.
 #' @param verbosity Integer: If > 0, print messages.
@@ -613,6 +615,7 @@ method(train_, MLPHyperparameters) <- function(
   x,
   weights = NULL,
   dat_validation = NULL,
+  weights_validation = NULL,
   execution_config = setup_FutureExecution(),
   verbosity = 1L
 ) {
@@ -801,22 +804,12 @@ method(train_, MLPHyperparameters) <- function(
     target_validation = if (!is.null(dat_validation)) {
       torch_target(outcome(dat_validation), type)
     },
+    # Early stopping keeps the epoch with the lowest validation loss, which
+    # takes the weights as the training loss does.
     weights_validation = if (!is.null(dat_validation)) {
-      # Weighted the same way the training loss is. Early stopping selects on
-      # this number, so leaving it unweighted under `ifw = TRUE` would pick the
-      # epoch that is best for the majority class while training optimized a
-      # balanced objective -- which is the thing `ifw` was set to avoid.
       torch::torch_tensor(
         matrix(
-          if (identical(type, "Classification") && hyperparameters[["ifw"]]) {
-            ifw(
-              outcome(dat_validation),
-              type = "case_weights",
-              verbosity = verbosity - 1L
-            )
-          } else {
-            rep(1, NROW(dat_validation))
-          },
+          as.numeric(weights_validation %||% rep(1, NROW(dat_validation))),
           ncol = 1L
         ),
         dtype = torch::torch_float()

@@ -28,17 +28,6 @@ mse <- function(x, y, na.rm = TRUE) {
   mean(error^2, na.rm = na.rm)
 } # /rtemis::mse
 
-#' Weighted MSE
-#'
-#' @rdname error
-#' @keywords internal
-#' @noRd
-msew <- function(x, y, weights = rep(1, length(y)), na.rm = TRUE) {
-  error <- x - y
-  error <- error * weights
-  mean(error^2, na.rm = na.rm)
-} # /rtemis::msew
-
 #' @rdname error
 #' @keywords internal
 #' @noRd
@@ -420,44 +409,9 @@ classification_metrics <- function(
   # form and derives the wide table, which labels both dimensions uniformly.
   tbl <- table(true_labels, predicted_labels)
 
-  class <- list()
-  overall <- list()
-  class[["Totals"]] <- rowSums(tbl)
-  class[["Predicted_totals"]] <- colSums(tbl)
-  Total <- sum(tbl)
-  class[["Hits"]] <- diag(tbl)
-  # class[["Misses"]] <- class[["Totals"]] - class[["Hits"]]
-  class[["sensitivity"]] <- class[["Hits"]] / class[["Totals"]]
-  class[["Condition_negative"]] <- Total - class[["Totals"]]
-  class[["True_negative"]] <- Total -
-    class[["Predicted_totals"]] -
-    (class[["Totals"]] - class[["Hits"]])
-  class[["specificity"]] <- class[["True_negative"]] /
-    class[["Condition_negative"]]
-  class[["balanced_accuracy"]] <- .5 *
-    (class[["sensitivity"]] + class[["specificity"]])
-  # PPV = true positive / predicted condition positive
-  class[["ppv"]] <- class[["Hits"]] / class[["Predicted_totals"]]
-  # NPV  = true negative / predicted condition negative
-  class[["npv"]] <- class[["True_negative"]] /
-    (Total - class[["Predicted_totals"]])
-  class[["f1"]] <- 2 *
-    (class[["ppv"]] * class[["sensitivity"]]) /
-    (class[["ppv"]] + class[["sensitivity"]])
-
-  # Binary vs Multiclass ----
-  if (n_classes == 2) {
-    overall[["sensitivity"]] <- class[["sensitivity"]][1]
-    overall[["specificity"]] <- class[["specificity"]][1]
-    overall[["balanced_accuracy"]] <- class[["balanced_accuracy"]][1]
-    overall[["ppv"]] <- class[["ppv"]][1]
-    overall[["npv"]] <- class[["npv"]][1]
-    overall[["f1"]] <- class[["f1"]][1]
-  } else {
-    overall[["balanced_accuracy"]] <- mean(class[["sensitivity"]])
-    overall[["f1"]] <- mean(class[["f1"]])
-  }
-  overall[["accuracy"]] <- sum(class[["Hits"]]) / Total
+  rates <- confusion_rates(tbl)
+  class <- rates[["class"]]
+  overall <- rates[["overall"]]
 
   # Probability-based metrics ----
   if (!is.null(predicted_prob) && n_classes == 2L) {
@@ -482,16 +436,7 @@ classification_metrics <- function(
   # `level` carries the outcome level each row describes. It is a column rather
   # than a row name because row names have no row-oriented JSON form: they would
   # be dropped on serialization, leaving unlabeled per-class metrics.
-  class <- data.frame(
-    level = rownames(tbl),
-    sensitivity = class[["sensitivity"]],
-    specificity = class[["specificity"]],
-    balanced_accuracy = class[["balanced_accuracy"]],
-    ppv = class[["ppv"]],
-    npv = class[["npv"]],
-    f1 = class[["f1"]],
-    row.names = NULL
-  )
+  class <- data.frame(level = rownames(tbl), class, row.names = NULL)
 
   ClassificationMetrics(
     sample = sample,
@@ -501,6 +446,73 @@ classification_metrics <- function(
     positive_class = positive_class
   )
 } # /rtemis::classification_metrics
+
+
+# confusion_rates() ----
+#' Metrics of a confusion matrix
+#'
+#' @details
+#' Every total is a sum of cells. A difference of totals would leave a rounding
+#' residue in place of 0 where the cells are sums of fractional case weights.
+#'
+#' F1 is `2 TP / (2 TP + FP + FN)`: 0 for a class that is never predicted
+#' correctly, and NaN only for one absent from labels and predictions.
+#'
+#' @param tbl Numeric matrix: Cases, or their total weight, by class: labels in
+#'   rows, predictions in columns, and the positive class first for a binary
+#'   outcome.
+#'
+#' @return Named list: `class`, a named list of Numeric with one value per
+#'   class, and `overall`, a named list of Numeric scalars.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+confusion_rates <- function(tbl) {
+  n_classes <- nrow(tbl)
+  hits <- diag(tbl)
+  totals <- rowSums(tbl)
+  predicted_totals <- colSums(tbl)
+  # Sums over the cells outside a class: its row, its column, or both.
+  outside <- function(rows, columns) {
+    vapply(
+      seq_len(n_classes),
+      function(k) {
+        sum(tbl[
+          if (rows) -k else seq_len(n_classes),
+          if (columns) -k else seq_len(n_classes)
+        ])
+      },
+      numeric(1L)
+    )
+  }
+  true_negative <- outside(rows = TRUE, columns = TRUE)
+
+  class <- list(
+    sensitivity = hits / totals,
+    specificity = true_negative / outside(rows = TRUE, columns = FALSE)
+  )
+  class[["balanced_accuracy"]] <- .5 *
+    (class[["sensitivity"]] + class[["specificity"]])
+  # PPV = true positive / predicted condition positive
+  class[["ppv"]] <- hits / predicted_totals
+  # NPV = true negative / predicted condition negative
+  class[["npv"]] <- true_negative / outside(rows = FALSE, columns = TRUE)
+  class[["f1"]] <- 2 * hits / (totals + predicted_totals)
+  class <- lapply(class, unname)
+
+  overall <- if (n_classes == 2L) {
+    # The positive class is the first.
+    lapply(class, `[[`, 1L)
+  } else {
+    list(
+      balanced_accuracy = mean(class[["sensitivity"]]),
+      f1 = mean(class[["f1"]])
+    )
+  }
+  overall[["accuracy"]] <- sum(hits) / sum(tbl)
+  list(class = class, overall = overall)
+} # /rtemis::confusion_rates
 
 
 # regression_metrics() ----
@@ -652,6 +664,8 @@ survival_metrics <- function(true, predicted, true_training, sample = NULL) {
 #' @param true `survival_outcome` vector: Observed outcomes.
 #' @param risk_score Numeric: Risk score per case; higher means an earlier
 #'   expected event.
+#' @param weights Optional Numeric: Case weights. A pair weighs the product of
+#'   the weights of its cases.
 #' @param se Logical: Whether to estimate the standard error, by the
 #'   infinitesimal jackknife.
 #'
@@ -661,15 +675,18 @@ survival_metrics <- function(true, predicted, true_training, sample = NULL) {
 #' @author EDG
 #' @keywords internal
 #' @noRd
-harrell_concordance <- function(true, risk_score, se = FALSE) {
+harrell_concordance <- function(true, risk_score, weights = NULL, se = FALSE) {
+  weights <- weights %||% rep(1, length(risk_score))
+  weighted <- weights > 0
   # One case makes no pair, and `concordancefit()` fails on it with `std.err`.
-  if (length(risk_score) < 2L) {
+  if (sum(weighted) < 2L) {
     return(c(NA_real_, NA_real_))
   }
   # `reverse`: a higher score means a shorter time.
   fit <- survival::concordancefit(
-    as_Surv(true),
-    risk_score,
+    as_Surv(true)[weighted],
+    risk_score[weighted],
+    weights = weights[weighted],
     reverse = TRUE,
     std.err = se
   )
@@ -690,6 +707,8 @@ harrell_concordance <- function(true, risk_score, se = FALSE) {
 #' @param predicted `SurvivalPrediction` object.
 #' @param true_training `survival_outcome` vector: Outcomes of the training
 #'   cases.
+#' @param weights_training Optional Numeric: Case weights of the training
+#'   cases.
 #'
 #' @return Named list: `survival` and `times`, up to the last time with a
 #'   weight; `uncensored`, the `censoring_survival()` of the training cases; and
@@ -699,8 +718,8 @@ harrell_concordance <- function(true, risk_score, se = FALSE) {
 #' @author EDG
 #' @keywords internal
 #' @noRd
-scored_curves <- function(predicted, true_training) {
-  uncensored <- censoring_survival(true_training)
+scored_curves <- function(predicted, true_training, weights_training = NULL) {
+  uncensored <- censoring_survival(true_training, weights = weights_training)
   defined <- uncensored(predicted@times) > 0
   times <- predicted@times[defined]
   list(
@@ -751,3 +770,151 @@ integrated_brier_loss <- function(time, event, survival, times, uncensored) {
   share <- (c(widths, 0) + c(0, widths)) / 2
   as.numeric(brier %*% share) / times[[length(times)]]
 } # /rtemis::integrated_brier_loss
+
+
+# weighted_metrics() ----
+#' Overall metrics of a prediction with case weights
+#'
+#' The metrics tuning compares combinations by. Each is the exported metric
+#' with a case counted by its weight: unit weights give the unweighted value,
+#' the scale of the weights has no effect, a weight of 2 counts as two cases,
+#' and a weight of 0 as none. The Metrics classes hold counts of cases, so the
+#' values are returned as a vector.
+#'
+#' @param true Factor, Numeric, or `survival_outcome` vector: Observed outcome.
+#' @param predicted Factor, Numeric, or `SurvivalPrediction`: Prediction.
+#' @param weights Numeric: Case weights.
+#' @param predicted_prob Optional Numeric matrix: Predicted probabilities, as a
+#'   `Classification` object holds them.
+#' @param true_training `survival_outcome` vector: Outcomes of the training
+#'   cases of a survival model.
+#' @param weights_training Numeric: Case weights of the training cases, which
+#'   the censoring weights are estimated with.
+#'
+#' @return Named Numeric: The columns of the overall metrics of the task.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+weighted_metrics <- function(
+  true,
+  predicted,
+  weights,
+  predicted_prob = NULL,
+  true_training = NULL,
+  weights_training = NULL
+) {
+  if (is_survival_outcome(true)) {
+    scored <- scored_curves(predicted, true_training, weights_training)
+    loss <- integrated_brier_loss(
+      survival_time(true),
+      survival_event(true),
+      scored[["survival"]],
+      scored[["times"]],
+      scored[["uncensored"]]
+    )
+    return(c(
+      integrated_brier_score = stats::weighted.mean(loss, weights),
+      concordance = harrell_concordance(
+        true,
+        predicted@risk_score,
+        weights = weights
+      )[[1L]]
+    ))
+  }
+  if (is.factor(true)) {
+    return(weighted_classification_metrics(
+      true,
+      predicted,
+      weights,
+      predicted_prob
+    ))
+  }
+  error <- true - predicted
+  # As in `regression_metrics()`, a missing prediction leaves only R-squared
+  # undefined.
+  mse <- stats::weighted.mean(error^2, weights, na.rm = TRUE)
+  variance <- stats::weighted.mean(
+    (true - stats::weighted.mean(true, weights))^2,
+    weights
+  )
+  c(
+    mae = stats::weighted.mean(abs(error), weights, na.rm = TRUE),
+    mse = mse,
+    rmse = sqrt(mse),
+    rsq = 1 - stats::weighted.mean(error^2, weights) / variance
+  )
+} # /rtemis::weighted_metrics
+
+
+# weighted_classification_metrics() ----
+#' @rdname weighted_metrics
+#' @author EDG
+#' @keywords internal
+#' @noRd
+weighted_classification_metrics <- function(
+  true,
+  predicted,
+  weights,
+  predicted_prob
+) {
+  classes <- levels(true)
+  if (length(classes) == 2L) {
+    # The positive class, the second level, comes first, as in
+    # `classification_metrics()`.
+    classes <- rev(classes)
+  }
+  tbl <- vapply(
+    classes,
+    function(column) {
+      vapply(
+        classes,
+        function(row) sum(weights[true == row & predicted == column]),
+        numeric(1L)
+      )
+    },
+    numeric(length(classes))
+  )
+  out <- unlist(confusion_rates(tbl)[["overall"]])
+  score <- positive_prob(predicted_prob)
+  if (length(classes) == 2L && !is.null(score)) {
+    positive <- true == classes[[1L]]
+    out <- c(
+      out,
+      auc = weighted_auc(positive, score, weights),
+      brier_score = stats::weighted.mean((positive - score)^2, weights)
+    )
+  }
+  out
+} # /rtemis::weighted_classification_metrics
+
+
+# weighted_auc() ----
+#' Area under the ROC curve with case weights
+#'
+#' The share of the weight of all pairs of a positive and a negative case in
+#' which the positive case has the higher score. A tie counts one half, and a
+#' pair weighs the product of the weights of its cases.
+#'
+#' @param positive Logical: Whether each case is of the positive class.
+#' @param score Numeric: Score of the positive class.
+#' @param weights Numeric: Case weights.
+#'
+#' @return Numeric scalar; NaN where a class has no weight.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+weighted_auc <- function(positive, score, weights) {
+  by_score <- rowsum(
+    cbind(positive = weights * positive, negative = weights * !positive),
+    score
+  )
+  negative <- by_score[, "negative"]
+  totals <- colSums(by_score)
+  if (any(totals == 0)) {
+    return(NaN)
+  }
+  below <- c(0, cumsum(negative)[-length(negative)])
+  sum(by_score[, "positive"] * (below + negative / 2)) / prod(totals)
+} # /rtemis::weighted_auc

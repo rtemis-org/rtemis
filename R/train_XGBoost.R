@@ -155,6 +155,7 @@ xgboost_best_iteration <- function(model) {
 #' @param x tabular data: Training set.
 #' @param weights Numeric vector: Case weights.
 #' @param dat_validation Optional tabular data: Validation set for early stopping.
+#' @param weights_validation Optional Numeric vector: Case weights of `dat_validation`.
 #' @param verbosity Integer: If > 0, print messages.
 #'
 #' @author EDG
@@ -165,6 +166,7 @@ method(train_, XGBoostHyperparameters) <- function(
   x,
   weights = NULL,
   dat_validation = NULL,
+  weights_validation = NULL,
   execution_config = setup_FutureExecution(),
   verbosity = 1L
 ) {
@@ -224,6 +226,7 @@ method(train_, XGBoostHyperparameters) <- function(
       coded[["validation"]],
       categorical = coded[["factors"]],
       y = outcome(dat_validation),
+      weights = weights_validation,
       n_threads = n_threads
     )
   }

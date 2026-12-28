@@ -70,6 +70,8 @@ linad_consumed_settings <- function(settings, selects_on_validation) {
 #' @param weights Numeric vector: Case weights.
 #' @param dat_validation Optional tabular data: Used to select the number of
 #' leaves, unless `force_max_leaves` is TRUE.
+#' @param weights_validation Optional Numeric vector: Case weights of `dat_validation`, which weight
+#' the choice of the number of leaves.
 #' @param execution_config `ExecutionConfig` object: Not used.
 #' @param verbosity Integer: If > 0, print messages.
 #'
@@ -83,6 +85,7 @@ method(train_, LINADHyperparameters) <- function(
   x,
   weights = NULL,
   dat_validation = NULL,
+  weights_validation = NULL,
   execution_config = setup_FutureExecution(),
   verbosity = 1L
 ) {
@@ -123,6 +126,9 @@ method(train_, LINADHyperparameters) <- function(
   # Rescaled to average 1 so `lambda`, which multiplies the weight total, means
   # the same thing whether or not inverse frequency weighting is on.
   weights <- weights / mean(weights)
+  if (!is.null(dat_validation) && is.null(weights_validation)) {
+    weights_validation <- rep(1, NROW(dat_validation))
+  }
 
   # Train ----
   xlev <- lapply(
@@ -142,7 +148,8 @@ method(train_, LINADHyperparameters) <- function(
         ifelse(outcome(dat_validation) == y_levels[[2L]], 1, -1)
       } else {
         as.numeric(outcome(dat_validation))
-      }
+      },
+      weights = weights_validation
     )
   }
   fitted <- linad_fit(
@@ -173,7 +180,14 @@ method(train_, LINADHyperparameters) <- function(
   )
   # Recorded whether or not a validation set was given: alone it cannot select a
   # size, but beside the validation curve it is what shows overfitting.
-  model@training_curve <- linad_size_curve(model, features, xm, y, type)
+  model@training_curve <- linad_size_curve(
+    model,
+    features,
+    xm,
+    y,
+    weights,
+    type
+  )
 
   # Number of leaves ----
   # The manuscript's counterpart to choosing the number of trees in gradient
@@ -219,6 +233,7 @@ method(train_, LINADHyperparameters) <- function(
         validation_features,
         linad_design_matrix(validation_features, xlev),
         validation_y,
+        weights_validation,
         type,
         smooth = settings[["smooth_validation_curve"]]
       )

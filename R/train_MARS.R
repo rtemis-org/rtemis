@@ -153,6 +153,7 @@ method(validate_hyperparameters, MARSHyperparameters) <- function(
 #' @param x tabular data: Training set.
 #' @param weights Numeric vector: Case weights.
 #' @param dat_validation Optional tabular data: Not used for MARS.
+#' @param weights_validation Optional Numeric vector: Not used.
 #' @param execution_config `ExecutionConfig` object: Not used for MARS.
 #' @param verbosity Integer: If > 0, print messages.
 #'
@@ -167,6 +168,7 @@ method(train_, MARSHyperparameters) <- function(
   x,
   weights = NULL,
   dat_validation = NULL,
+  weights_validation = NULL,
   execution_config = setup_FutureExecution(),
   verbosity = 1L
 ) {

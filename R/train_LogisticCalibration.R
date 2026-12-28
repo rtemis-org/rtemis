@@ -35,6 +35,7 @@ calibration_log_odds <- function(x, bound) {
 #' and a binary outcome.
 #' @param weights Must be NULL.
 #' @param dat_validation Not used.
+#' @param weights_validation Optional Numeric vector: Not used.
 #' @param verbosity Integer: If > 0, print messages.
 #'
 #' @return List with `model`, a `LogisticCalibrationModel` object, and
@@ -48,6 +49,7 @@ method(train_, LogisticCalibrationHyperparameters) <- function(
   x,
   weights = NULL,
   dat_validation = NULL,
+  weights_validation = NULL,
   execution_config = setup_FutureExecution(),
   verbosity = 1L
 ) {

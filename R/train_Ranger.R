@@ -12,6 +12,7 @@
 #' @param x tabular data: Training data.
 #' @param weights Numeric vector: Case weights.
 #' @param dat_validation tabular data: Validation data (currently unused).
+#' @param weights_validation Optional Numeric vector: Not used.
 #' @param verbosity Integer: Verbosity level.
 #'
 #' @return `ranger` model object.
@@ -24,6 +25,7 @@ method(train_, RangerHyperparameters) <- function(
   x,
   weights = NULL,
   dat_validation = NULL,
+  weights_validation = NULL,
   execution_config = setup_FutureExecution(),
   verbosity = 1L
 ) {

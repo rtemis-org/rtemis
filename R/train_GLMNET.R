@@ -275,6 +275,7 @@ method(validate_hyperparameters, GLMNETHyperparameters) <- function(
 #' @param x tabular data: Training set.
 #' @param weights Numeric vector: Case weights.
 #' @param dat_validation tabular data: Validation set (unused).
+#' @param weights_validation Optional Numeric vector: Not used.
 #' @param verbosity Integer: If > 0, print messages.
 #'
 #' @author EDG
@@ -285,6 +286,7 @@ method(train_, GLMNETHyperparameters) <- function(
   x,
   weights = NULL,
   dat_validation = NULL,
+  weights_validation = NULL,
   execution_config = setup_FutureExecution(),
   verbosity = 1L
 ) {

@@ -540,6 +540,11 @@ Supervised <- schema_class(
       nullable = TRUE,
       description = "Fingerprint of the training data."
     ),
+    # Named by `Provenance` property. Assigned by `train()` after construction.
+    input_fingerprints = prop_runtime(
+      "Fingerprints of the validation data, the test data, and the case weights; their portable form is the provenance of the run record.",
+      cls = class_list
+    ),
     # R-specific by construction, and what a consumer outside R would want
     # from it -- versions, platform -- is what `Provenance` publishes.
     session_info = prop_r_only(new_property(class_any)),
@@ -2533,6 +2538,11 @@ SupervisedRes <- schema_class(
       DataFingerprint,
       nullable = TRUE,
       description = "Fingerprint of the training data."
+    ),
+    # Named by `Provenance` property. Assigned by `train()` after construction.
+    input_fingerprints = prop_runtime(
+      "Fingerprints of the validation data, the test data, and the case weights; their portable form is the provenance of the run record.",
+      cls = class_list
     ),
     # R-specific by construction, and what a consumer outside R would want
     # from it -- versions, platform -- is what `Provenance` publishes.

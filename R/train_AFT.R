@@ -13,6 +13,7 @@
 #' @param x tabular data: Training set, with a survival outcome.
 #' @param weights Numeric vector: Case weights.
 #' @param dat_validation Optional tabular data: Not used for AFT.
+#' @param weights_validation Optional Numeric vector: Not used.
 #' @param verbosity Integer: If > 0, print messages.
 #'
 #' @author EDG
@@ -23,6 +24,7 @@ method(train_, AFTHyperparameters) <- function(
   x,
   weights = NULL,
   dat_validation = NULL,
+  weights_validation = NULL,
   execution_config = setup_FutureExecution(),
   verbosity = 1L
 ) {

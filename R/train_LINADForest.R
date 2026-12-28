@@ -84,6 +84,7 @@ make_linadforest_tree_runner <- function(
 #' @param weights Numeric vector: Case weights.
 #' @param dat_validation Optional tabular data: Not used -- the forest selects
 #' each tree's size on that tree's out-of-bag cases.
+#' @param weights_validation Optional Numeric vector: Not used.
 #' @param execution_config `ExecutionConfig` object: Supplies the master seed
 #' and the workers the trees are dispatched over.
 #' @param verbosity Integer: If > 0, print messages.
@@ -98,6 +99,7 @@ method(train_, LINADForestHyperparameters) <- function(
   x,
   weights = NULL,
   dat_validation = NULL,
+  weights_validation = NULL,
   execution_config = setup_FutureExecution(),
   verbosity = 1L
 ) {

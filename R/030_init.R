@@ -226,6 +226,7 @@ preprocess <- new_generic(
 #' @param x tabular data: Training set.
 #' @param weights Optional Numeric vector: Case weights.
 #' @param dat_validation Optional tabular data: Validation set for algorithms that support early stopping.
+#' @param weights_validation Optional Numeric vector: Case weights of the validation set.
 #' @param verbosity Integer: Verbosity level.
 #'
 #' @return Named list:
@@ -249,6 +250,7 @@ train_ <- new_generic(
     x,
     weights = NULL,
     dat_validation = NULL,
+    weights_validation = NULL,
     execution_config = setup_FutureExecution(),
     verbosity = 1L
   ) {

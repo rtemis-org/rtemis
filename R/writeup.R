@@ -526,6 +526,8 @@ writeup_context <- function(x, rv) {
     n_cases = if (!is.null(fingerprint)) fingerprint@n_rows else NULL,
     cohorts = if (x@type == "Survival") writeup_cohorts(x, fits),
     has_test = !is.null(rv@sample[["n_test"]]),
+    case_weighted = prop_exists(x, "input_fingerprints") &&
+      !is.null(x@input_fingerprints[["weights_training"]]),
     level = rv@confidence_level,
     session_info = x@session_info
   )
@@ -1728,6 +1730,7 @@ writeup_tuning <- function(ctx, w) {
     "inner",
     paste0(ctx[["tuner_root"]], ".tuning_results.resampler_config")
   )
+  case_weighted <- isTRUE(tuner@tuning_results[["case_weighted"]])
   metric <- config@config[["metric"]]
   aggregate <- config@config[["metrics_aggregate_fn"]]
   sentences <- c(
@@ -1750,7 +1753,13 @@ writeup_tuning <- function(ctx, w) {
       ", and the model was refit on the whole ",
       if (ctx[["resampled"]]) "outer training set" else "training set",
       " with the selected values."
-    )
+    ),
+    if (case_weighted) {
+      paste0(
+        "The case weights entered each fit and the metric of its held-out ",
+        "cases, and each inner resample counted once."
+      )
+    }
   )
   writeup_section(
     "methods",
@@ -1797,6 +1806,14 @@ writeup_evaluation <- function(ctx, w) {
     )
   } else {
     "Performance was evaluated on the training cases only."
+  }
+  # `ifw` sets its weights from the outcome, and the hyperparameters state it.
+  if (isTRUE(ctx[["case_weighted"]])) {
+    text <- paste(
+      text,
+      "The model was fitted with case weights, and every reported metric",
+      "counts each case once."
+    )
   }
   writeup_section("methods", "Evaluation", list(text))
 } # /rtemis::writeup_evaluation

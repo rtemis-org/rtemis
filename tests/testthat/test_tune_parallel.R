@@ -148,35 +148,40 @@ fit_failing_tune <- function(on_error) {
   )
 }
 
-testthat::test_that("unscorable combinations are reported, not passed over", {
+testthat::test_that("a search with no rankable combination stops", {
   skip_ci_parallel_integration()
   testthat::skip_if_not_installed("mirai")
-  # Every combination fails on at least one inner resample here, so none can be ranked.
-  # The empty selection does not stay empty -- it becomes NA_integer_, and every tuned
-  # hyperparameter is set to NA -- so this has to be said out loud rather than passed
-  # over. `rtemis.core::warn()` reports through the message stream, not `warning()`.
+  # Every combination fails on the inner resample whose training cases have one class.
   for (on_error in c("continue", "stop_outer")) {
-    expect_message(
-      tryCatch(fit_failing_tune(on_error), error = function(e) NULL),
-      "cannot select a winner"
+    expect_error(
+      fit_failing_tune(on_error),
+      "Tuning must have a value of `balanced_accuracy`",
+      class = "rtemis_runtime_error"
     )
   }
 })
 
-testthat::test_that("an unrankable grid leaves the tuned values NA", {
-  # The mechanism behind the warning above, pinned so a future change to the selection
-  # code cannot quietly restore the silent path: an empty selection passes through
-  # `as.integer()` as NA_integer_, and indexing the grid with it yields a row of NAs.
-  grid <- data.frame(
-    param_combo_id = 1:3,
-    maxdepth = c(2L, 3L, 4L),
-    minsplit = c(20L, 30L, 40L)
+testthat::test_that("the error of an unrankable search names the resamples", {
+  # A sequential run, with a class that the held-out cases of two resamples lack.
+  dat <- data.frame(
+    a = seq_len(60L) / 60,
+    y = factor(rep(c("common", "rare"), c(58L, 2L)))
   )
-  empty_selection <- which.max(c(NaN, NaN, NaN))
-  expect_length(empty_selection, 0L)
-  combo_id <- as.integer(data.table::as.data.table(grid)[empty_selection, 1])
-  expect_identical(combo_id, NA_integer_)
-  best <- rtemis:::grid_row_values(grid, combo_id, -1)
-  expect_identical(best[["maxdepth"]], NA_integer_)
-  expect_identical(best[["minsplit"]], NA_integer_)
+  resamples <- list(
+    first = c(1:40, 59L),
+    second = c(21:58, 59L),
+    third = c(1:20, 41:60)
+  )
+  expect_error(
+    train(
+      dat,
+      hyperparameters = setup_CART(maxdepth = tune_over(2L, 3L), xval = 0L),
+      tuner_config = setup_GridSearch(
+        resampler_config = setup_Custom(resamples)
+      ),
+      execution_config = setup_SerialExecution(),
+      verbosity = 0L
+    ),
+    "none of 2 had one across all 3 resamples.*resample 3 of 3"
+  )
 })
