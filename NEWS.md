@@ -8,6 +8,7 @@
 - `survival_table()` returns the observed and the predicted survival of risk groups of a survival model, and `plot_survival()` draws them.
 - `calibration_table()` compares predicted event probabilities with observed proportions by bin, for classification and survival models.
 - `review()` and `writeup()` support survival models. The integrated Brier score is compared with the Kaplan-Meier curve of the training cases, and concordance with 0.5.
+- `explain()` supports survival models: the contributions sum to the risk score, and a positive one raises the risk. For a resampled model they sum to the averaged risk score.
 - `review()` reports a resampled regression whose predictions are constant within each resample.
 - The `outcome` of `setup_SuperConfig()` and `setup_SuperConfigLive()` takes the output of `setup_SurvivalOutcome()`, which names the time and event columns.
 - A config is refused when `weights` names the outcome column, when `features` or `weights` names a column of a survival outcome, or when `positive_class` is set for one.

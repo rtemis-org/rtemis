@@ -2874,15 +2874,6 @@ writeup_results_tuning <- function(ctx, w) {
 } # /rtemis::writeup_results_tuning
 
 
-# %% writeup_is_calibrated ----
-writeup_is_calibrated <- function(x) {
-  S7_inherits(x, CalibratedClassification) ||
-    S7_inherits(x, CalibratedClassificationRes) ||
-    S7_inherits(x, CalibratedSurvival) ||
-    S7_inherits(x, CalibratedSurvivalRes)
-}
-
-
 # %% writeup_not_reported ----
 #' What a Methods section states that the model does not record
 #'
@@ -2923,7 +2914,7 @@ writeup_not_reported <- function(ctx) {
         )
       )
     },
-    if (writeup_is_calibrated(ctx[["x"]])) {
+    if (is_calibrated_model(ctx[["x"]])) {
       paste0(
         "The calibration of the model, and its calibrated results. The text ",
         "describes the uncalibrated predictions."

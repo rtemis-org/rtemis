@@ -471,6 +471,10 @@ method(varimp_super, class_xgb.Booster) <- function(model) {
 #' path-dependent: coalitions are weighted by the training coverage recorded in
 #' the trees, a conditional value function that takes no background.
 #'
+#' The margin of a survival model is the location of log time. Its contributions
+#' are negated, so that they sum to the risk score and a positive one raises the
+#' risk.
+#'
 #' @param model `xgb.Booster` object.
 #' @param newdata tabular data: Cases to explain, already transformed.
 #' @param background Optional tabular data: Unused by the path-dependent
@@ -478,7 +482,7 @@ method(varimp_super, class_xgb.Booster) <- function(model) {
 #' @param estimator Character: Resolved estimator.
 #' @param perturbation Character: Resolved value function.
 #' @param scale Character: Scale the contributions are additive on.
-#' @param type Character: "Regression" or "Classification".
+#' @param type Character: One of `SUPERVISED_TYPES`.
 #' @param verbosity Integer: Verbosity level.
 #'
 #' @return List with `phi`, `baseline`, `predicted` and `exact`.
@@ -499,6 +503,10 @@ method(explain_super, class_xgb.Booster) <- function(
   check_shap_tree(estimator, perturbation, "XGBoost")
   contrib <- xgboost_predict(model, newdata, type = "contrib")
   margin <- xgboost_predict(model, newdata, type = "raw")
+  if (identical(type, "Survival")) {
+    contrib <- -contrib
+    margin <- -margin
+  }
   n_cases <- NROW(newdata)
   # Cases by columns for one output; cases by classes by columns for several.
   # The last column is the baseline.

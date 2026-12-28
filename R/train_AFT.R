@@ -267,3 +267,55 @@ method(varimp_super, class_survreg) <- function(model) {
     )
   )
 } # /rtemis::varimp_super.class_survreg
+
+
+# %% explain_super.class_survreg ----
+#' LinearSHAP contributions from an accelerated failure time model
+#'
+#' The location of log time is linear in the features, so `phi_j = -beta_j *
+#' (x_j - E[x_j])` is exact. The coefficients are negated, so that the
+#' contributions sum to the risk score, the negative location of log time, and a
+#' positive one raises the risk.
+#'
+#' @param model `survreg` object.
+#' @param newdata tabular data: Cases to explain.
+#' @param background tabular data: Reference cases.
+#' @param estimator Character: Resolved estimator.
+#' @param perturbation Character: Resolved value function.
+#' @param scale Character: Scale the contributions are additive on.
+#' @param type Character: "Survival".
+#' @param verbosity Integer: Verbosity level.
+#'
+#' @return List with `phi`, `baseline`, `predicted`, and `exact`.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+method(explain_super, class_survreg) <- function(
+  model,
+  newdata,
+  background,
+  estimator,
+  perturbation,
+  scale,
+  type,
+  verbosity = 0L
+) {
+  check_shap_linear(estimator, perturbation, "AFT")
+  shap_require_background(background, "LinearSHAP")
+  check_training_levels(newdata, model[["xlevels"]], "AFT")
+  check_training_levels(background, model[["xlevels"]], "AFT")
+  model_matrix_shap(
+    newdata = newdata,
+    background = background,
+    formula_terms = stats::delete.response(stats::terms(model)),
+    coefficients = matrix(-stats::coef(model), ncol = 1L),
+    # The risk score that `predict()` reports, which counts an aliased term as 0.
+    margin_fn = function(design) {
+      survival_risk(model, newdata)
+    },
+    xlev = model[["xlevels"]],
+    contrasts.arg = model[["contrasts"]],
+    label = "LinearSHAP"
+  )
+} # /rtemis::explain_super.class_survreg

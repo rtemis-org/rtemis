@@ -30,7 +30,8 @@
 #' curve, at the group's last follow-up where that is earlier.
 #'
 #' For a resampled model, the groups are formed within each outer resample,
-#' since the risk scores of different fits have no common scale. `variant =
+#' since the risk scores of most algorithms are relative to the cases of their
+#' own fit. `variant =
 #' "aggregate"` pools the cases of each group over the resamples; `variant =
 #' "per_resample"` gives the curves of each resample, labeled in the `resample`
 #' column.
@@ -162,10 +163,10 @@ risk_group_curves <- function(unit, bounds) {
 #' Each risk group has one color. The full color is the observed Kaplan-Meier
 #' curve, with its pointwise 95% confidence band and a tick at each censoring;
 #' the lighter color is the mean predicted curve. Up to three groups are named
-#' by their risk, and more by their number, which increases with risk. Curves of different groups
-#' that lie apart show that the model separates cases by risk, and a lighter
-#' curve close to its full one shows that the predicted probabilities agree
-#' with the outcomes.
+#' by their risk, and more by their number, which increases with risk. Curves of
+#' different groups that lie apart show that the model separates cases by risk,
+#' and a lighter curve close to its full one shows that the predicted
+#' probabilities agree with the outcomes.
 #'
 #' The curves of a resampled model pool the cases of its outer resamples and
 #' have no confidence band.

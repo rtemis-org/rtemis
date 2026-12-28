@@ -470,7 +470,7 @@ quantile_super <- new_generic(
 #'
 #' \describe{
 #'   \item{`phi`}{Unnamed list of `n x p` numeric matrices, one per output;
-#'     `explain()` labels them by class. One entry for regression and for
+#'     `explain()` labels them. One entry for regression, for survival, and for
 #'     binary classification.}
 #'   \item{`baseline`}{Named numeric, parallel to `phi`: `E[f(x)]`.}
 #'   \item{`predicted`}{`n x k` matrix on `scale`, which `phi` and `baseline`
@@ -486,7 +486,7 @@ quantile_super <- new_generic(
 #' @param estimator Character: Resolved estimator to compute.
 #' @param perturbation Character: Resolved value function.
 #' @param scale Character: Scale the contributions are additive on.
-#' @param type Character: "Regression" or "Classification".
+#' @param type Character: One of `SUPERVISED_TYPES`.
 #' @param verbosity Integer: Verbosity level.
 #'
 #' @return List with `phi`, `baseline`, `predicted` and `exact`.
@@ -527,9 +527,9 @@ explain_super <- new_generic(
 #' moved this case's prediction away from `E[f(x)]`, and that expectation is a
 #' property of the background data, and the model does not store the data it
 #' was trained on. Pass the training features, or a
-#' representative sample of them. The exception is TreeSHAP, for CART and the
-#' LightGBM family, which takes its baseline from the training coverage stored
-#' in the trees: it aborts when a background is passed, and every other
+#' representative sample of them. The exception is TreeSHAP, for CART, XGBoost,
+#' and the LightGBM family, which takes its baseline from the training coverage
+#' stored in the trees: it aborts when a background is passed, and every other
 #' estimator aborts without one.
 #'
 #' Two explanations of one model against different backgrounds are not
@@ -546,10 +546,27 @@ explain_super <- new_generic(
 #' exactly, and `"all"` returns one explanation per resample.
 #'
 #' The contributions plus the baseline reconstruct the prediction exactly, on
-#' the scale they were computed on. For classification that scale is the
-#' model's margin, **not** the probability [stats::predict()] returns:
+#' the scale they were computed on. For classification the exact estimators work
+#' on the model's margin, **not** the probability [stats::predict()] returns:
 #' probability is a nonlinear transform of the margin, so contributions do not
-#' sum to it.
+#' sum to it. The kernel estimator explains the predicted probability itself.
+#'
+#' **A survival model is explained on its risk score**, the `risk_score` of its
+#' prediction, and a positive contribution raises the risk. Its unit depends on
+#' the algorithm: the log hazard ratio for GLMNET, the event rate relative to
+#' the whole sample for CART, the negative location of log time for AFT and
+#' XGBoost, and the cumulative hazard summed over the event times for Ranger.
+#' For a resampled model, `type = "all"` explains the risk score of each
+#' resample, and `type = "avg"` explains the risk score of the averaged
+#' prediction: the negative mean event-free time up to the last time of the
+#' stored predictions, in the unit of the outcome. With more than one resample,
+#' `"avg"` uses the kernel estimator for every algorithm. It then needs a
+#' `background` and the 'shapr' package, takes longer than an exact estimator,
+#' and does not accept `setup_SHAP(estimator = "exact")`.
+#'
+#' **A calibrated model is explained before calibration:** the contributions
+#' plus the baseline equal the prediction of the model that was calibrated, not
+#' the calibrated prediction that [stats::predict()] returns.
 #'
 #' Read the result with [shap_case] for one case, [shap_long] across cases,
 #' [shap_by_level] for the levels of a categorical, and `get_varimp()` for

@@ -249,10 +249,11 @@ cart_tree <- function(model) {
       frame[["nsurrogate"]][[i]]
   }
 
-  # Leaf values, one column per output: the fitted value for a regression, and
-  # the class probabilities for a classification, which `yval2` stores after the
-  # class index and the counts.
-  values <- if (is.null(frame[["yval2"]]) || is.null(dim(frame[["yval2"]]))) {
+  # Leaf values, one column per output: the fitted value for a regression, the
+  # relative event rate for a survival tree, and the class probabilities for a
+  # classification, which `yval2` stores after the class index and the counts.
+  # The `yval2` of a survival tree holds its rate and its number of events.
+  values <- if (model[["method"]] != "class") {
     matrix(frame[["yval"]], ncol = 1L)
   } else {
     n_classes <- (ncol(frame[["yval2"]]) - 2L) / 2L
@@ -376,7 +377,8 @@ cart_coalition_value <- function(tree, i, x, known) {
 #'
 #' A tree has no link function, so for a classification the contributions
 #' decompose the predicted **probability** directly -- as they do for NNLS, and
-#' unlike every model with a margin.
+#' unlike every model with a margin. For a survival tree they decompose the
+#' event rate of the leaf relative to the whole sample, not its logarithm.
 #'
 #' @param model `rpart` object.
 #' @param newdata tabular data: Cases to explain.
@@ -385,7 +387,7 @@ cart_coalition_value <- function(tree, i, x, known) {
 #' @param estimator Character: Resolved estimator.
 #' @param perturbation Character: Resolved value function.
 #' @param scale Character: Scale the contributions are additive on.
-#' @param type Character: "Regression" or "Classification".
+#' @param type Character: One of `SUPERVISED_TYPES`.
 #' @param verbosity Integer: Verbosity level.
 #'
 #' @return List with `phi`, `baseline`, `predicted` and `exact`.

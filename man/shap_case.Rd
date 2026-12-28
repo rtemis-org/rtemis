@@ -14,7 +14,7 @@ shap_case(x, newdata, case = 1L, class = NULL)
 \item{case}{Integer or Character: Which case, by position or row name.}
 
 \item{class}{Optional Character: Which class's contributions. NULL takes the
-first, which is the only one for a regression or binary outcome.}
+first, which is the only one for a regression, survival, or binary outcome.}
 }
 \value{
 List with \code{steps} (a data.table of \code{feature}, \code{value} and

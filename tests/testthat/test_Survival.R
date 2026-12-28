@@ -1066,12 +1066,7 @@ test_that("unsupported survival runs name what is supported", {
     "more than one case"
   )
   model <- train_survival(dat_train, "CART", dat_test = dat_test)
-  for (refused in list(
-    \() explain(model, features(dat_test)),
-    \() conformal(model, dat_test)
-  )) {
-    expect_error(refused(), "supports .*, not survival")
-  }
+  expect_error(conformal(model, dat_test), "supports .*, not survival")
   expect_error(
     bias_variance(
       dat_train,

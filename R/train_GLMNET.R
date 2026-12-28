@@ -621,6 +621,8 @@ method(varimp_super, class_cv.glmnet) <- function(model) {
 #' choice is not trusted -- `linear_shap()` checks the reconstruction against
 #' the model's own linear predictor.
 #'
+#' A Cox model has no intercept, and its intercept row is 0.
+#'
 #' @param model `glmnet` or `cv.glmnet` object.
 #'
 #' @return Numeric matrix, `(p + 1) x n_outputs`, intercept first.
@@ -635,7 +637,12 @@ glmnet_coefficients <- function(model) {
       lapply(coefs, function(x) as.matrix(x)[, 1L, drop = FALSE])
     ))
   }
-  as.matrix(coefs)[, 1L, drop = FALSE]
+  coefs <- as.matrix(coefs)[, 1L, drop = FALSE]
+  if ("(Intercept)" %in% rownames(coefs)) {
+    coefs
+  } else {
+    rbind("(Intercept)" = 0, coefs)
+  }
 } # /rtemis::glmnet_coefficients
 
 
@@ -645,7 +652,8 @@ glmnet_coefficients <- function(model) {
 #' The elastic net is linear on its link scale, so `phi_j = beta_j * (x_j -
 #' E[x_j])` is exact and closed-form. Regularization shrinks the coefficients
 #' and so shrinks the contributions with them: a feature the penalty zeroed
-#' contributes nothing to the prediction.
+#' contributes nothing to the prediction. The link scale of a Cox model is the
+#' log hazard ratio.
 #'
 #' The design is the one `glmnet_design_matrix()` builds for `predict_super()`,
 #' with the factor coding of the training data, and its expansion is undone
@@ -660,7 +668,7 @@ glmnet_coefficients <- function(model) {
 #' @param estimator Character: Resolved estimator.
 #' @param perturbation Character: Resolved value function.
 #' @param scale Character: Scale the contributions are additive on.
-#' @param type Character: "Regression" or "Classification".
+#' @param type Character: One of `SUPERVISED_TYPES`.
 #' @param verbosity Integer: Verbosity level.
 #'
 #' @return List with `phi`, `baseline`, `predicted` and `exact`.
@@ -679,6 +687,9 @@ explain_super_glmnet <- function(
 ) {
   check_shap_linear(estimator, perturbation, "GLMNET")
   shap_require_background(background, "LinearSHAP")
+  xlevels <- model[["rtemis_coding"]][["xlevels"]]
+  check_training_levels(newdata, xlevels, "GLMNET")
+  check_training_levels(background, xlevels, "GLMNET")
   model_matrix_shap(
     newdata = newdata,
     background = background,
@@ -693,7 +704,7 @@ explain_super_glmnet <- function(
       }
       matrix(link, nrow = NROW(design))
     },
-    xlev = model[["rtemis_coding"]][["xlevels"]],
+    xlev = xlevels,
     contrasts.arg = model[["rtemis_coding"]][["contrasts"]],
     label = "LinearSHAP"
   )

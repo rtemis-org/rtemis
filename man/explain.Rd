@@ -43,9 +43,9 @@ estimators cannot work without one. A contribution says how far a feature
 moved this case's prediction away from \code{E[f(x)]}, and that expectation is a
 property of the background data, and the model does not store the data it
 was trained on. Pass the training features, or a
-representative sample of them. The exception is TreeSHAP, for CART and the
-LightGBM family, which takes its baseline from the training coverage stored
-in the trees: it aborts when a background is passed, and every other
+representative sample of them. The exception is TreeSHAP, for CART, XGBoost,
+and the LightGBM family, which takes its baseline from the training coverage
+stored in the trees: it aborts when a background is passed, and every other
 estimator aborts without one.
 
 Two explanations of one model against different backgrounds are not
@@ -62,10 +62,27 @@ the resamples' explanations, which decomposes the averaged prediction
 exactly, and \code{"all"} returns one explanation per resample.
 
 The contributions plus the baseline reconstruct the prediction exactly, on
-the scale they were computed on. For classification that scale is the
-model's margin, \strong{not} the probability \code{\link[stats:predict]{stats::predict()}} returns:
+the scale they were computed on. For classification the exact estimators work
+on the model's margin, \strong{not} the probability \code{\link[stats:predict]{stats::predict()}} returns:
 probability is a nonlinear transform of the margin, so contributions do not
-sum to it.
+sum to it. The kernel estimator explains the predicted probability itself.
+
+\strong{A survival model is explained on its risk score}, the \code{risk_score} of its
+prediction, and a positive contribution raises the risk. Its unit depends on
+the algorithm: the log hazard ratio for GLMNET, the event rate relative to
+the whole sample for CART, the negative location of log time for AFT and
+XGBoost, and the cumulative hazard summed over the event times for Ranger.
+For a resampled model, \code{type = "all"} explains the risk score of each
+resample, and \code{type = "avg"} explains the risk score of the averaged
+prediction: the negative mean event-free time up to the last time of the
+stored predictions, in the unit of the outcome. With more than one resample,
+\code{"avg"} uses the kernel estimator for every algorithm. It then needs a
+\code{background} and the 'shapr' package, takes longer than an exact estimator,
+and does not accept \code{setup_SHAP(estimator = "exact")}.
+
+\strong{A calibrated model is explained before calibration:} the contributions
+plus the baseline equal the prediction of the model that was calibrated, not
+the calibrated prediction that \code{\link[stats:predict]{stats::predict()}} returns.
 
 Read the result with \link{shap_case} for one case, \link{shap_long} across cases,
 \link{shap_by_level} for the levels of a categorical, and \code{get_varimp()} for

@@ -3513,6 +3513,24 @@ CalibratedSurvivalRes <- new_class(
 ) # /rtemis::CalibratedSurvivalRes
 
 
+# %% is_calibrated_model ----
+#' Whether a model was returned by `calibrate()`
+#'
+#' @param x `Supervised` or `SupervisedRes` object.
+#'
+#' @return Logical scalar.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+is_calibrated_model <- function(x) {
+  S7_inherits(x, CalibratedClassification) ||
+    S7_inherits(x, CalibratedClassificationRes) ||
+    S7_inherits(x, CalibratedSurvival) ||
+    S7_inherits(x, CalibratedSurvivalRes)
+} # /rtemis::is_calibrated_model
+
+
 # %% predict.CalibratedSurvivalRes ----
 method(predict, CalibratedSurvivalRes) <- function(
   object,

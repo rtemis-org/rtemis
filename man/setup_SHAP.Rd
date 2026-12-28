@@ -22,7 +22,8 @@ use.}
 Value function. NULL uses the resolved estimator's documented default.}
 
 \item{scale}{Optional Character \{"margin", "probability"\}: Scale the
-contributions are additive on. NULL sets it from the outcome type.}
+contributions are additive on. NULL sets it from the outcome type and the
+estimator. \code{"probability"} applies to a classification alone.}
 
 \item{background_n}{Optional Integer [1, Inf): Cases to subsample from the
 background data. NULL uses all of it.}
@@ -56,9 +57,10 @@ second describes the case.
 
 \strong{\code{scale} decides whether the contributions add up.} They are additive on
 the scale they are computed on. For regression that is the outcome and there
-is nothing to choose. For classification the model's additive scale is the
-margin, and probability is a nonlinear transform of it, so contributions on
-the probability scale do \strong{not} sum to the predicted probability.
+is nothing to choose, and for survival it is the model's risk score. For
+classification the model's additive scale is the margin, and probability is a
+nonlinear transform of it, so contributions on the margin do \strong{not} sum to
+the predicted probability.
 
 \strong{\code{estimator} defaults to \code{"auto"},} which uses the exact
 estimator wherever the algorithm has one and the model-agnostic kernel
