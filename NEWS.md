@@ -33,6 +33,7 @@
 - `predict()` works in a new session for a model read from a file, for every algorithm. A BART model saved by an earlier version has to be trained again.
 - `writeup()` writes lists of three or more items with a serial comma.
 - `describe()` on a list of models ranks them in the direction of the metric: the lowest value first for an error such as `mse`.
+- `setup_HAL()` and `setup_MonotonicHAL()` state the default number of knots, 50 for the first degree or 200 with `smoothness_orders = 0`, so that a model is the same with every build of 'hal9001'.
 - 'survival' is imported.
 - The record of a run trained from a config states the `outcome`, `features`, and `weights` columns the config names.
 

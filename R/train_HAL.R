@@ -44,23 +44,25 @@ hal_design_matrix <- function(x, verbosity = 0L) {
 
 
 # %% hal_num_knots ----
-#' Knots per interaction degree the backend would generate
+#' Knots per interaction degree where `num_knots` is unset
 #'
-#' Mirrors the knot generator `hal9001::fit_hal` applies when `num_knots` is
-#' left unset, so the basis size can be projected before the basis is built.
-#' The halving per degree and the two base counts are the backend's.
+#' 200 knots for a basis with a zero-order term and 50 for a smoother one,
+#' halved for each further degree. rtemis passes them to `hal9001::fit_hal()`,
+#' whose own default differs between two builds of version 0.4.6: the release on
+#' CRAN starts from the same numbers, and the build of its repository from a
+#' tenth and a fifth of them.
 #'
 #' @param max_degree Integer: Highest interaction degree.
 #' @param smoothness_orders Integer: Smoothness of the basis functions.
 #'
-#' @return Numeric vector of length `max_degree`.
+#' @return Integer vector of length `max_degree`.
 #'
 #' @author EDG
 #' @keywords internal
 #' @noRd
 hal_num_knots <- function(max_degree, smoothness_orders) {
   base <- if (all(smoothness_orders > 0L)) 50 else 200
-  round(base / 2^(seq_len(max_degree) - 1L))
+  as.integer(round(base / 2^(seq_len(max_degree) - 1L)))
 } # /rtemis::hal_num_knots
 
 
@@ -80,8 +82,8 @@ hal_num_knots <- function(max_degree, smoothness_orders) {
 #' @param n_features Integer: Number of columns of the design matrix.
 #' @param max_degree Integer: Highest interaction degree.
 #' @param smoothness_orders Integer: Smoothness of the basis functions.
-#' @param num_knots Optional integer vector: Knots per degree. NULL projects
-#' the backend's generated knots.
+#' @param num_knots Optional integer vector: Knots per degree. NULL takes
+#' those of `hal_num_knots()`.
 #'
 #' @return Numeric scalar.
 #'
@@ -159,7 +161,7 @@ hal_check_basis_size <- function(
       "). Reduce it by lowering `max_degree` (currently ",
       max_degree,
       "), by setting `num_knots` to fewer knots per degree",
-      if (is.null(num_knots)) " (currently the backend's own)" else "",
+      if (is.null(num_knots)) " (currently the default)" else "",
       ", or by setting `reduce_basis` with `smoothness_orders = 0`. Raise `max_basis` to fit it anyway.",
       class = c("rtemis_range_error", "rtemis_input_error")
     )
@@ -204,7 +206,8 @@ hal_check_basis_size <- function(
 #' @param family Character: glmnet family.
 #' @param max_degree Integer: Highest interaction degree.
 #' @param smoothness_orders Integer: Smoothness of the basis functions.
-#' @param num_knots Optional integer vector: Knots per degree.
+#' @param num_knots Optional integer vector: Knots per degree. NULL takes
+#' those of `hal_num_knots()`.
 #' @param reduce_basis Optional numeric: Minimum non-zero proportion of a kept
 #' basis function.
 #' @param formula Optional character: HAL formula, used to impose shape
@@ -256,43 +259,18 @@ hal_fit <- function(
     formula = formula,
     max_degree = max_degree,
     smoothness_orders = smoothness_orders,
-    num_knots = num_knots,
+    num_knots = num_knots %||% hal_num_knots(max_degree, smoothness_orders),
     reduce_basis = reduce_basis,
     family = family,
     weights = weights,
     fit_control = fit_control
   )
-  # `num_knots` is the one argument whose backend default is not NULL: unset,
-  # it is filled by the backend's knot generator, which only runs when the
-  # argument is absent. Passing NULL through would instead place a knot at
-  # every observed value and enumerate the largest basis available.
+  # An argument that is NULL is left to the backend's default.
   args <- args[!vapply(args, is.null, logical(1L))]
   model <- do.call(hal9001::fit_hal, args)
   check_inherits(model, "hal9001")
   model
 } # /rtemis::hal_fit
-
-
-# %% hal_default_knots ----
-#' Knots per degree hal9001 generates when `num_knots` is unset
-#'
-#' Evaluates `fit_hal()`'s own default expression for `num_knots`.
-#'
-#' @param max_degree Integer: Highest interaction degree.
-#' @param smoothness_orders Integer: Smoothness of the basis functions.
-#'
-#' @return Integer vector, one entry per degree.
-#'
-#' @author EDG
-#' @keywords internal
-#' @noRd
-hal_default_knots <- function(max_degree, smoothness_orders) {
-  as.integer(eval(
-    formals(hal9001::fit_hal)[["num_knots"]],
-    list(max_degree = max_degree, smoothness_orders = smoothness_orders),
-    asNamespace("hal9001")
-  ))
-} # /rtemis::hal_default_knots
 
 
 # %% train_.HALHyperparameters ----
@@ -402,7 +380,7 @@ method(train_, HALHyperparameters) <- function(
   hyperparameters <- record_backend_values(
     hyperparameters,
     list(
-      num_knots = hal_default_knots(
+      num_knots = hal_num_knots(
         hyperparameters[["max_degree"]],
         hyperparameters[["smoothness_orders"]]
       ),

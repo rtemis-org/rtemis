@@ -201,17 +201,18 @@ test_that("each objective-specific LightGBM parameter changes the fit exactly un
   }
 })
 
-test_that("HAL records the knots its generator placed and its basis threshold", {
+test_that("HAL fits its default knots, and records them and its basis threshold", {
   skip_if_not_installed("hal9001")
   dat <- mtcars[, c("cyl", "disp", "hp", "mpg")]
-  model <- train(dat, hyperparameters = setup_HAL(), verbosity = 0L)
-  expected <- as.integer(hal9001:::num_knots_generator(
-    max_degree = .hp(model, "max_degree"),
-    smoothness_orders = .hp(model, "smoothness_orders"),
-    base_num_knots_0 = 200,
-    base_num_knots_1 = 50
-  ))
-  expect_identical(.hp(model, "num_knots"), expected)
+  model <- train(dat, hyperparameters = setup_HAL(seed = 1L), verbosity = 0L)
+  expect_identical(.hp(model, "num_knots"), c(50L, 25L))
+  # The knots reach the backend, whose own default differs between its builds.
+  stated <- train(
+    dat,
+    hyperparameters = setup_HAL(num_knots = c(50L, 25L), seed = 1L),
+    verbosity = 0L
+  )
+  expect_equal(model@model[["coefs"]], stated@model[["coefs"]])
   # The basis threshold applies to zero-order bases only.
   expect_null(.hp(model, "reduce_basis"))
   zero <- train(
