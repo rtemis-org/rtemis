@@ -19,6 +19,7 @@ Description: Machine learning and visualization package with an 'S7' backend fea
 License: BSD_3_clause + file LICENSE
 URL: https://www.rtemis.org, https://docs.rtemis.org/r/ml, https://docs.rtemis.org/r/ml-api/
 BugReports: https://github.com/rtemis-org/rtemis/issues
+Additional_repositories: https://tlverse.r-universe.dev
 ByteCompile: yes
 Depends:
     R (>= 4.4.0)
