@@ -1886,18 +1886,21 @@ shap_background <- function(x, background, config, verbosity = 1L) {
     return(NULL)
   }
   check_inherits(background, "data.frame")
-  # An attribution is relative to a background, and two explanations against
-  # different backgrounds are not comparable. The model carries a fingerprint of
-  # what it was trained on, so a background drawn from other data is reported.
-  if (verbosity > 0L && !is.null(x@data_fingerprint)) {
-    if (
-      !identical(data_fingerprint(background)@hash, x@data_fingerprint@hash)
-    ) {
-      msg(
-        "Background differs from the training data; contributions are relative to it.",
-        verbosity = verbosity
-      )
-    }
+  # The model stores the fingerprint of the whole training data, outcome included,
+  # and a background holds predictors only: the number of cases is what the two
+  # have in common.
+  n_training <- if (!is.null(x@data_fingerprint)) x@data_fingerprint@n_rows
+  if (!is.null(n_training) && NROW(background) != n_training) {
+    msg(
+      paste0(
+        "Contributions are relative to a background of ",
+        NROW(background),
+        " cases; the model was trained on ",
+        n_training,
+        "."
+      ),
+      verbosity = verbosity
+    )
   }
   features <- supervised_features(
     x,

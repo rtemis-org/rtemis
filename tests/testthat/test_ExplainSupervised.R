@@ -294,6 +294,34 @@ test_that("explain() records what it explained and what it explained against", {
 })
 
 
+test_that("explain() reports a background of another size than the training data", {
+  mod <- .lgb_regression()
+  n <- mod@data_fingerprint@n_rows
+  background <- .regression_dat[seq_len(n), .explain_feats]
+  config <- setup_SHAP(
+    estimator = "kernel",
+    perturbation = "interventional",
+    background_n = 10L
+  )
+  shown <- function(background) {
+    paste(
+      testthat::capture_messages(explain(
+        mod,
+        .regression_dat[1:2, .explain_feats],
+        background = background,
+        config = config
+      )),
+      collapse = ""
+    )
+  }
+  expect_match(
+    shown(background[1:20, ]),
+    paste0("background of 20 cases; the model was trained on ", n)
+  )
+  expect_no_match(shown(background), "relative to a background")
+})
+
+
 test_that("TreeSHAP refuses a background, which it would not use", {
   mod <- .lgb_regression()
   expect_error(
