@@ -332,7 +332,7 @@ for (abandon_plan in c(
       testthat::skip_if_not_installed("future")
       if (abandon_plan == "multicore") {
         testthat::skip_if_not(
-          future::supportsMulticore(),
+          parallelly::supportsMulticore(),
           "forking is unavailable"
         )
       }
@@ -482,7 +482,7 @@ testthat::test_that("a parallel fold never shares the host's session", {
   testthat::skip_on_os("windows") # multicore is unavailable there
   testthat::skip_if_not_installed("future")
   withr::local_options(parallelly.fork.enable = FALSE)
-  stopifnot(!future::supportsMulticore())
+  stopifnot(!parallelly::supportsMulticore())
   expect_identical(
     model_node_kinds(fit_folds("none", 1L)),
     model_node_kinds(fit_folds("future", 2L, future_plan = "multicore"))
