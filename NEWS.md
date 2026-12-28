@@ -4,6 +4,19 @@
 - `explain()` supports survival models: the contributions sum to the risk score, and a positive one raises the risk. For a resampled model they sum to the averaged risk score.
 - `review()` reports a resampled regression whose predictions are constant within each resample.
 - `train()` refuses `weights` and `ifw = TRUE` for TabNet, since tabnet accepts case weights and does not use them.
+- `train()` takes `weights_validation`, the case weights of `dat_validation`, directly after `weights`. A call that passes `preprocessor_config` or a later argument by position has to name it.
+- Tuning with `weights` weights the held-out cases of each resample by them in the metric it compares combinations by; each resample counts once, and reported metrics count each case once.
+- LINAD and MLP weight the choice they make on `dat_validation`, and refuse weights for one of the two sets alone. LINADForest weights its out-of-bag loss.
+- `ifw = TRUE` takes the class weights of the validation cases from the training outcome, and is refused where a class has no training case.
+- The `weights` column of a config is read from the training and the validation data, which must both have it; the test data need no such column.
+- `train()` stops where tuning can rank no combination of hyperparameters, and names the metric and the resamples.
+- `train()` refuses `weights` with leave-one-out tuning, and with a resample whose training or held-out weights are all 0.
+- F1 is 0 for a class that is never predicted correctly, and `NaN` only for one absent from labels and predictions.
+- Tuning takes `setup_LOOCV()` and `setup_Custom()` resamples.
+- The validation loss of MLP and of the autoencoder is the mean over cases, whatever the size of the last batch.
+- A record's provenance holds the fingerprints of the validation data, the test data, and the case weights, and its tuning block states `case_weighted`.
+- `explain()` reports a background only where its number of cases differs from the training data, and states both numbers.
+- `plot_survival()` draws the high-risk group in a color that is visible in the dark theme.
 
 # rtemis 1.4.6
 
