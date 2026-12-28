@@ -50,7 +50,7 @@
 #'   `max_predicted`.
 #' - `fits`: the line of each sample at 200 points over the range of its observed
 #'   values, with `sample`, `observed`, `fitted`, and `lower` and `upper`, the
-#'   bounds 1.96 standard errors of the fitted mean from the line.
+#'   bounds of the pointwise 95% confidence interval of the fitted mean.
 #'
 #' @author EDG
 #' @export
@@ -141,7 +141,6 @@ check_max_points <- function(max_points) {
 #' @param predicted Numeric: Predicted values.
 #' @param max_points Optional Integer: Cap on the sampled points.
 #' @param n_fit Integer: Points at which the line is evaluated.
-#' @param se_times Numeric: Standard errors each side of the line.
 #'
 #' @return Named list of data.tables, as `observed_predicted_table()`.
 #'
@@ -153,8 +152,7 @@ observed_predicted_sample <- function(
   observed,
   predicted,
   max_points,
-  n_fit = 200L,
-  se_times = 1.96
+  n_fit = 200L
 ) {
   complete <- is.finite(observed) & is.finite(predicted)
   n_missing <- sum(!complete)
@@ -193,12 +191,13 @@ observed_predicted_sample <- function(
     fitted <- line[["intercept"]] + line[["slope"]] * grid
     se <- line[["sigma"]] *
       sqrt(1 / n + (grid - line[["mean"]])^2 / line[["ss"]])
+    margin <- stats::qt(0.975, n - 2) * se
     data.table::data.table(
       sample = name,
       observed = grid,
       fitted = fitted,
-      lower = fitted - se_times * se,
-      upper = fitted + se_times * se
+      lower = fitted - margin,
+      upper = fitted + margin
     )
   }
   list(

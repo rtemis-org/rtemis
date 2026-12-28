@@ -55,13 +55,11 @@ test_that("the line and R-squared are those of lm() on every case", {
   band <- stats::predict(
     reference,
     data.frame(true = fits[["observed"]]),
-    se.fit = TRUE
+    interval = "confidence"
   )
-  expect_equal(fits[["fitted"]], unname(band[["fit"]]))
-  expect_equal(
-    fits[["upper"]],
-    unname(band[["fit"]] + 1.96 * band[["se.fit"]])
-  )
+  expect_equal(fits[["fitted"]], unname(band[, "fit"]))
+  expect_equal(fits[["lower"]], unname(band[, "lwr"]))
+  expect_equal(fits[["upper"]], unname(band[, "upr"]))
 })
 
 

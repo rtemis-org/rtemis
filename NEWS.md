@@ -16,6 +16,7 @@
 - The validation loss of MLP and of the autoencoder is the mean over cases, whatever the size of the last batch.
 - A record's provenance holds the fingerprints of the validation data, the test data, and the case weights, and its tuning block states `case_weighted`.
 - `explain()` reports a background only where its number of cases differs from the training data, and states both numbers.
+- The band of `observed_predicted_table()` is the 95% confidence interval by the t distribution, the one that 'rtemis.draw' 0.6.0 draws in `plot_true_pred()`; it is wider in small samples.
 - `plot_survival()` draws the high-risk group in a color that is visible in the dark theme.
 
 # rtemis 1.4.6
