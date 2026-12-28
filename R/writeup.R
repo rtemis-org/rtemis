@@ -51,7 +51,6 @@ writeup_supervised <- function(
   confidence_level,
   include_hyperparameters = NULL
 ) {
-  check_task_supported(x@type, "writeup", supported = REVIEWED_TYPES)
   rv <- review(x, confidence_level = confidence_level)
   ctx <- writeup_context(x, rv)
   check_include_hyperparameters(include_hyperparameters, ctx)
@@ -366,7 +365,7 @@ writeup_metric_label <- function(metric) {
     label,
     tolower(label)
   )
-  sub("^brier", "Brier", label)
+  sub("\\bbrier\\b", "Brier", label)
 } # /rtemis::writeup_metric_label
 
 
@@ -398,10 +397,10 @@ writeup_prop <- function(x, name) {
 #' @author EDG
 #' @keywords internal
 #' @noRd
-writeup_range <- function(w, key, values, kind, source) {
+writeup_range <- function(w, key, values, kind, source, digits = 3L) {
   values <- unique(values[!is.na(values)])
   if (length(values) == 1L) {
-    return(writeup_value(w, key, values, kind, source))
+    return(writeup_value(w, key, values, kind, source, digits))
   }
   paste0(
     "between ",
@@ -410,7 +409,8 @@ writeup_range <- function(w, key, values, kind, source) {
       paste0(key, "_min"),
       min(values),
       kind,
-      paste0("derived: minimum of ", source)
+      paste0("derived: minimum of ", source),
+      digits
     ),
     " and ",
     writeup_value(
@@ -418,7 +418,8 @@ writeup_range <- function(w, key, values, kind, source) {
       paste0(key, "_max"),
       max(values),
       kind,
-      paste0("derived: maximum of ", source)
+      paste0("derived: maximum of ", source),
+      digits
     )
   )
 } # /rtemis::writeup_range
@@ -523,11 +524,97 @@ writeup_context <- function(x, rv) {
       NULL
     },
     n_cases = if (!is.null(fingerprint)) fingerprint@n_rows else NULL,
+    cohorts = if (x@type == "Survival") writeup_cohorts(x, fits),
     has_test = !is.null(rv@sample[["n_test"]]),
+    case_weighted = prop_exists(x, "input_fingerprints") &&
+      !is.null(x@input_fingerprints[["weights_training"]]),
     level = rv@confidence_level,
     session_info = x@session_info
   )
 } # /rtemis::writeup_context
+
+
+# %% writeup_cohorts ----
+#' Survival outcomes the text describes
+#'
+#' A single split has a training and a test cohort. The resamples of one data
+#' set are described by the whole of it, put together from the training and
+#' test cases of the first resample, in that order.
+#'
+#' @param x `Supervised` or `SupervisedRes` object of a survival model.
+#' @param fits List of `Supervised` objects.
+#'
+#' @return Named list of `survival_outcome` vectors: `training` and, with a test
+#'   set, `test`; or `all`. Empty where the cases of the first resample do not
+#'   make up the data.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+writeup_cohorts <- function(x, fits) {
+  first <- fits[[1L]]
+  training <- review_outcome(first@y_training)
+  test <- review_outcome(first@y_test)
+  if (!S7_inherits(x, SupervisedRes)) {
+    return(Filter(Negate(is.null), list(training = training, test = test)))
+  }
+  idx <- x@outer_resampler@resamples[[x@resample_ids[[1L]]]]
+  n <- length(unique(idx)) + length(test)
+  fingerprint <- x@data_fingerprint
+  if (
+    length(idx) != length(training) ||
+      max(idx) > n ||
+      (!is.null(fingerprint) && fingerprint@n_rows != n)
+  ) {
+    return(list())
+  }
+  # A bootstrap resample draws some cases more than once.
+  list(all = c(training[!duplicated(idx)], test))
+} # /rtemis::writeup_cohorts
+
+
+# %% writeup_time ----
+#' A survival time, or the range of several, with its unit
+#'
+#' @param ctx Context list.
+#' @param w Collector.
+#' @param key Character: Token name.
+#' @param values Numeric: Times.
+#' @param source Character: Path the times were read from.
+#'
+#' @return Character: Template text.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+writeup_time <- function(ctx, w, key, values, source) {
+  # Whole times are written in full, and others with at least four digits.
+  whole <- all(values == round(values))
+  digits <- max(4L, nchar(format(floor(max(values)), scientific = FALSE)))
+  paste0(
+    writeup_range(
+      w,
+      key,
+      values,
+      if (whole) "count" else "setting",
+      source,
+      digits = min(digits, 15L)
+    ),
+    writeup_time_unit(ctx, w, " ")
+  )
+} # /rtemis::writeup_time
+
+
+# %% writeup_time_unit ----
+# The unit of the survival times after `before`, or nothing when not stated.
+writeup_time_unit <- function(ctx, w, before) {
+  unit <- survival_time_unit(ctx[["fits"]][[1L]]@y_training)
+  if (is.null(unit)) {
+    return("")
+  }
+  source <- ctx[["path"]]("y_training.time_unit")
+  paste0(before, writeup_value(w, "time_unit", unit, "text", source))
+} # /rtemis::writeup_time_unit
 
 
 # %% writeup_version ----
@@ -673,6 +760,19 @@ writeup_resampling <- function(
         )
       } else if (ctx[["x"]]@type == "Classification") {
         ", stratified by outcome class"
+      } else if (ctx[["x"]]@type == "Survival") {
+        paste0(
+          ", stratified by event and, among cases with the event and among ",
+          "censored cases, by up to ",
+          writeup_range(
+            w,
+            paste0(prefix, "_strat_bins"),
+            values("strat_n_bins"),
+            "integer",
+            paste0(source, ".strat_n_bins")
+          ),
+          " quantile intervals of time"
+        )
       } else {
         paste0(
           ", stratified by ",
@@ -1087,6 +1187,14 @@ writeup_data <- function(ctx, w) {
       )),
       "."
     )
+  } else if (x@type == "Survival") {
+    paste0(
+      "The outcome",
+      outcome,
+      " was a right-censored time to an event",
+      writeup_time_unit(ctx, w, ", in "),
+      "."
+    )
   } else {
     paste0("The outcome", outcome, " was continuous.")
   }
@@ -1282,7 +1390,7 @@ writeup_model <- function(ctx, w) {
       paste0(" (", algorithm, ")")
     },
     " was used for ",
-    tolower(x@type),
+    task_phrase(x@type),
     if (length(packages) > 0L) {
       paste0(
         ", fitted with the ",
@@ -1297,11 +1405,75 @@ writeup_model <- function(ctx, w) {
     "methods",
     "Model",
     list(paste(
-      c(sentence, settings, ctx[["selection"]][["model"]]),
+      c(
+        sentence,
+        settings,
+        ctx[["selection"]][["model"]],
+        if (x@type == "Survival") writeup_survival_prediction(ctx, w)
+      ),
       collapse = " "
     ))
   )
 } # /rtemis::writeup_model
+
+
+# %% writeup_survival_prediction ----
+#' What a survival model predicts, and at which times
+#'
+#' @param ctx Context list.
+#' @param w Collector.
+#'
+#' @return Character: Template text.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+writeup_survival_prediction <- function(ctx, w) {
+  parts <- SURVIVAL_PARTS[[ctx[["x"]]@algorithm]]
+  times <- ctx[["fits"]][[1L]]@predicted_training@times
+  # The cases `survival_grid()` read the times from.
+  cohort <- ctx[["cohorts"]][[1L]]
+  at_risk <- if (!is.null(cohort)) {
+    sum(survival_time(cohort) >= max(times)) / length(cohort)
+  }
+  paste0(
+    "The risk score of a case was the ",
+    parts[["risk_score"]],
+    ", and its survival probabilities were predicted from the ",
+    parts[["survival"]],
+    if (startsWith(parts[["survival"]], "Efron")) {
+      paste0(" ", writeup_cite_method(w, "efron"))
+    },
+    ", at ",
+    writeup_value(
+      w,
+      "n_times",
+      length(times),
+      "count",
+      paste0(
+        "derived: length of ",
+        ctx[["path"]]("predicted_training.times")
+      )
+    ),
+    writeup_plural(length(times), " time, a quantile", " times, quantiles"),
+    " of the event times of the ",
+    if (ctx[["resampled"]]) "data" else "training cases",
+    if (isTRUE(at_risk >= SURVIVAL_GRID_AT_RISK)) {
+      paste0(
+        " up to the last one with at least ",
+        writeup_value(
+          w,
+          "at_risk_percent",
+          SURVIVAL_GRID_AT_RISK,
+          "percent",
+          "rtemis: share of cases at risk at the last prediction time"
+        ),
+        "% of the cases at risk"
+      )
+    },
+    "."
+  )
+} # /rtemis::writeup_survival_prediction
 
 
 # %% writeup_searched ----
@@ -1558,6 +1730,7 @@ writeup_tuning <- function(ctx, w) {
     "inner",
     paste0(ctx[["tuner_root"]], ".tuning_results.resampler_config")
   )
+  case_weighted <- isTRUE(tuner@tuning_results[["case_weighted"]])
   metric <- config@config[["metric"]]
   aggregate <- config@config[["metrics_aggregate_fn"]]
   sentences <- c(
@@ -1580,7 +1753,13 @@ writeup_tuning <- function(ctx, w) {
       ", and the model was refit on the whole ",
       if (ctx[["resampled"]]) "outer training set" else "training set",
       " with the selected values."
-    )
+    ),
+    if (case_weighted) {
+      paste0(
+        "The case weights entered each fit and the metric of its held-out ",
+        "cases, and each inner resample counted once."
+      )
+    }
   )
   writeup_section(
     "methods",
@@ -1628,6 +1807,14 @@ writeup_evaluation <- function(ctx, w) {
   } else {
     "Performance was evaluated on the training cases only."
   }
+  # `ifw` sets its weights from the outcome, and the hyperparameters state it.
+  if (isTRUE(ctx[["case_weighted"]])) {
+    text <- paste(
+      text,
+      "The model was fitted with case weights, and every reported metric",
+      "counts each case once."
+    )
+  }
   writeup_section("methods", "Evaluation", list(text))
 } # /rtemis::writeup_evaluation
 
@@ -1638,8 +1825,21 @@ WRITEUP_REFERENCE_TEXT <- c(
   majority_class = "always predicting the most common training class",
   chance = "the chance level",
   training_prevalence = "a constant forecast of the training proportion of the positive class",
-  training_mean = "predicting the training mean"
+  training_mean = "predicting the training mean",
+  training_kaplan_meier = "giving every case the Kaplan-Meier survival curve of the training cases"
 )
+
+
+# %% writeup_reference ----
+# A baseline reference in the Methods section, with its citation.
+writeup_reference <- function(reference, w) {
+  paste0(
+    WRITEUP_REFERENCE_TEXT[[reference]],
+    if (reference == "training_kaplan_meier") {
+      paste0(" ", writeup_cite_method(w, "kaplan_meier"))
+    }
+  )
+} # /rtemis::writeup_reference
 
 
 # %% writeup_measures ----
@@ -1673,6 +1873,9 @@ writeup_measures <- function(ctx, w) {
     },
     if ("rsq" %in% metrics) {
       "R\u00b2 is one minus the ratio of the residual sum of squares to the total sum of squares of the cases evaluated."
+    },
+    if ("integrated_brier_score" %in% metrics) {
+      writeup_survival_measures(ctx, w)
     }
   )
   b <- rv@baseline
@@ -1689,7 +1892,7 @@ writeup_measures <- function(ctx, w) {
         unique(b[["reference"]]),
         function(ref) {
           paste0(
-            WRITEUP_REFERENCE_TEXT[[ref]],
+            writeup_reference(ref, w),
             " (",
             writeup_list(writeup_metric_label(b[["metric"]][
               b[["reference"]] == ref
@@ -1720,6 +1923,55 @@ writeup_measures <- function(ctx, w) {
     list(paste(c(measured, definitions), collapse = " "), statistics)
   )
 } # /rtemis::writeup_measures
+
+
+# %% writeup_survival_measures ----
+#' Definitions of the survival metrics
+#'
+#' @param ctx Context list.
+#' @param w Collector.
+#'
+#' @return Character vector of template sentences.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+writeup_survival_measures <- function(ctx, w) {
+  sample <- if (ctx[["has_test"]]) "metrics_test" else "metrics_training"
+  horizons <- unlist(lapply(ctx[["fits"]], function(f) prop(f, sample)@horizon))
+  c(
+    paste0(
+      "The integrated Brier score is the squared difference between the ",
+      "predicted survival and the observed status of a case, averaged over ",
+      "cases and over time",
+      if (length(horizons) > 0L) {
+        paste0(
+          " up to ",
+          if (length(unique(horizons)) > 1L) {
+            "the last time scored in a resample, "
+          },
+          writeup_time(
+            ctx,
+            w,
+            "horizon",
+            horizons,
+            ctx[["path"]](sample, "horizon")
+          )
+        )
+      },
+      " ",
+      writeup_cite_method(w, "graf"),
+      "; cases are weighted by the inverse probability of being uncensored, ",
+      "estimated from the training cases by the Kaplan-Meier method."
+    ),
+    paste0(
+      "Concordance is the proportion of comparable pairs of cases in which ",
+      "the case with the higher risk score had the earlier event ",
+      writeup_cite_method(w, "harrell"),
+      "."
+    )
+  )
+} # /rtemis::writeup_survival_measures
 
 
 # %% writeup_statistics_single ----
@@ -1773,6 +2025,18 @@ writeup_statistics_single <- function(ctx, w, level) {
           ", the RMSE interval being the square root of the MSE interval"
         }
       )
+    },
+    if ("integrated_brier_score" %in% obtained) {
+      paste0(
+        "as a t interval of the mean contribution of a case for integrated ",
+        "Brier score"
+      )
+    },
+    if ("concordance" %in% obtained) {
+      paste0(
+        "by a normal approximation with the infinitesimal jackknife standard ",
+        "error for concordance"
+      )
     }
   )
   # Metrics for which the review computes an interval, and of those, the ones
@@ -1787,7 +2051,9 @@ writeup_statistics_single <- function(ctx, w, level) {
     "auc",
     "mae",
     "mse",
-    "rmse"
+    "rmse",
+    "integrated_brier_score",
+    "concordance"
   )
   missing <- setdiff(intersect(interval_metrics, p[["metric"]]), obtained)
   out <- c(
@@ -1807,11 +2073,13 @@ writeup_statistics_single <- function(ctx, w, level) {
       )
     }
   )
+  # A metric undefined on the test cases was compared with nothing.
+  compared <- which(!is.na(b[["model"]]))
   comparisons <- character()
-  for (i in seq_len(NROW(b))) {
+  for (i in compared) {
     metric <- b[["metric"]][[i]]
     label <- writeup_metric_label(metric)
-    reference <- WRITEUP_REFERENCE_TEXT[[b[["reference"]][[i]]]]
+    reference <- writeup_reference(b[["reference"]][[i]], w)
     comparisons <- c(
       comparisons,
       switch(
@@ -1830,7 +2098,12 @@ writeup_statistics_single <- function(ctx, w, level) {
           " was compared with ",
           reference,
           " through a t interval of the per-case reduction in ",
-          if (metric == "mae") "absolute error" else "squared error",
+          switch(
+            metric,
+            mae = "absolute error",
+            integrated_brier_score = "the score",
+            "squared error"
+          ),
           "."
         ),
         descriptive = paste0(
@@ -1842,7 +2115,7 @@ writeup_statistics_single <- function(ctx, w, level) {
       )
     )
   }
-  chance <- which(b[["method"]] == "interval_vs_reference")
+  chance <- intersect(compared, which(b[["method"]] == "interval_vs_reference"))
   if (length(chance) > 0L) {
     labels <- writeup_metric_label(b[["metric"]][chance])
     levels <- vapply(
@@ -1906,7 +2179,11 @@ writeup_software <- function(ctx, w) {
       )
     )
   }
-  packages <- setdiff(SUPERVISED_BACKENDS[[ctx[["x"]]@algorithm]], "stats")
+  # The survival package also computes concordance and Kaplan-Meier estimates.
+  packages <- union(
+    setdiff(SUPERVISED_BACKENDS[[ctx[["x"]]@algorithm]], "stats"),
+    if (ctx[["x"]]@type == "Survival") "survival"
+  )
   backend <- vapply(
     packages,
     function(p) {
@@ -1938,13 +2215,16 @@ writeup_software <- function(ctx, w) {
     version_token("R", r_version),
     " ",
     writeup_cite_package(w, "R", r_version),
-    " with the rtemis package",
-    version_token("rtemis", rtemis_version),
-    " ",
-    writeup_cite_package(w, "rtemis", rtemis_version),
-    if (length(backend) > 0L) {
-      paste0(" and ", writeup_list(backend))
-    },
+    " with ",
+    writeup_list(c(
+      paste0(
+        "the rtemis package",
+        version_token("rtemis", rtemis_version),
+        " ",
+        writeup_cite_package(w, "rtemis", rtemis_version)
+      ),
+      backend
+    )),
     "."
   )
   writeup_section("methods", "Software", list(text))
@@ -1991,7 +2271,9 @@ writeup_results_sample <- function(ctx, w) {
     )
   }
   counts <- rv@class_counts
-  if (!is.null(counts)) {
+  if (ctx[["x"]]@type == "Survival") {
+    sentences <- c(sentences, writeup_results_events(ctx, w))
+  } else if (!is.null(counts)) {
     count <- function(column, i) {
       writeup_value(
         w,
@@ -2048,11 +2330,114 @@ writeup_results_sample <- function(ctx, w) {
 } # /rtemis::writeup_results_sample
 
 
+# %% writeup_results_events ----
+#' Events and follow-up of each survival cohort
+#'
+#' @param ctx Context list.
+#' @param w Collector.
+#'
+#' @return Character vector of template sentences.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+writeup_results_events <- function(ctx, w) {
+  cohorts <- ctx[["cohorts"]]
+  counts <- ctx[["review"]]@class_counts
+  # The field each cohort is read from.
+  sources <- c(
+    training = "y_training",
+    test = "y_test",
+    all = "models[1].y_training and models[1].y_test"
+  )
+  followed <- vapply(
+    names(cohorts),
+    function(cohort) {
+      y <- cohorts[[cohort]]
+      time <- survival_time(y)
+      event <- survival_event(y) == 1
+      number <- function(name, value, kind = "count") {
+        writeup_value(
+          w,
+          writeup_key(name, cohort),
+          value,
+          kind,
+          paste0("derived: ", sources[[cohort]])
+        )
+      }
+      at <- function(name, value) {
+        writeup_time(
+          ctx,
+          w,
+          writeup_key(name, cohort),
+          value,
+          paste0("derived: ", sources[[cohort]])
+        )
+      }
+      follow_up <- median_follow_up(y)
+      label <- if (cohort == "all") "" else paste0(cohort, " ")
+      paste0(
+        "Of the ",
+        number("cohort", length(y)),
+        " ",
+        label,
+        "cases, ",
+        number("events", sum(event)),
+        " (",
+        number("event_percent", mean(event), "percent"),
+        "%) had the event and ",
+        number("censored", sum(!event)),
+        " were censored. Their observed times were ",
+        at("time", range(time)),
+        if (all(event)) {
+          paste0(
+            "; without censored cases, their median follow-up could not be ",
+            "estimated."
+          )
+        } else {
+          paste0(
+            ", and their median follow-up, by the reverse Kaplan-Meier method ",
+            writeup_cite_method(w, "schemper"),
+            ", was ",
+            if (is.na(follow_up)) {
+              "not reached"
+            } else {
+              at("median_follow_up", follow_up)
+            },
+            "."
+          )
+        }
+      )
+    },
+    character(1L),
+    USE.NAMES = FALSE
+  )
+  c(
+    followed,
+    if (ctx[["resampled"]]) {
+      paste0(
+        "Each training set had at least ",
+        writeup_value(
+          w,
+          "events_training_min",
+          counts[["training"]][[1L]],
+          "count",
+          "review.class_counts[event].training"
+        ),
+        " cases with the event."
+      )
+    }
+  )
+} # /rtemis::writeup_results_events
+
+
 # %% writeup_headline_metrics ----
 # The metrics stated in the text, by kind of outcome; the table holds all.
 writeup_headline_metrics <- function(ctx) {
   if (ctx[["x"]]@type == "Regression") {
     c("rmse", "mae", "rsq")
+  } else if (ctx[["x"]]@type == "Survival") {
+    c("integrated_brier_score", "concordance")
   } else if (length(ctx[["levels"]]) == 2L) {
     c("balanced_accuracy", "auc", "sensitivity", "specificity", "brier_score")
   } else {
@@ -2226,6 +2611,13 @@ writeup_results_baseline <- function(ctx, w) {
           paste0(" (mean ", model, " against ", baseline, ")")
         },
         "."
+      ))
+    }
+    if (is.na(b[["model"]][[i]])) {
+      return(paste0(
+        "Test ",
+        label,
+        " could not be computed on these test cases."
       ))
     }
     method <- b[["method"]][[i]]
@@ -2529,6 +2921,22 @@ writeup_not_reported <- function(ctx) {
       "How the test set was selected."
     },
     if (is.null(ctx[["outcome"]])) "The name of the outcome.",
+    if (ctx[["x"]]@type == "Survival") {
+      c(
+        "The start of follow-up and the definition of the event.",
+        paste0(
+          "The reasons for censoring. The analysis assumes that censoring is ",
+          "independent of the time to the event and of the predictors, which ",
+          "was not tested."
+        )
+      )
+    },
+    if (is_calibrated_model(ctx[["x"]])) {
+      paste0(
+        "The calibration of the model, and its calibrated results. The text ",
+        "describes the uncalibrated predictions."
+      )
+    },
     if (is.null(selection) && algorithm %in% SUPERVISED_INTERNAL_SELECTION) {
       paste0(
         "How ",

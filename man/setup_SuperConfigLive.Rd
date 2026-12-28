@@ -37,8 +37,9 @@ outcome column, or for a survival outcome the output of
 \item{features}{Optional Character vector: Names of the predictor
 columns; \code{NULL} for every column except the outcome.}
 
-\item{weights}{Optional Character: Column name in \code{dat_training} used
-as observation weights.}
+\item{weights}{Optional Character: Name of the column of case weights,
+which \code{dat_training} and \code{dat_validation} must have. \code{dat_test} needs no
+such column.}
 
 \item{positive_class}{Optional Character: For binary classification, the
 outcome level to treat as positive; forwarded to \link{train} which reorders

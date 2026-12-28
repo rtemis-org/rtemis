@@ -52,11 +52,11 @@ SuperConfig <- schema_class(
           "except the outcome."
         )
       ),
-      # Column name in the training data.
+      # Column name in the training and the validation data.
       weights = prop_string(
         NULL,
         nullable = TRUE,
-        description = "Name of the column to use as case weights."
+        description = "Name of the column of case weights, read from the training and the validation data. The test data need no such column, since a test metric counts each case once."
       ),
       # Binary-classification positive level.
       positive_class = prop_string(
@@ -292,8 +292,8 @@ method(print, SuperConfigPaths) <- function(x, output_type = NULL, ...) {
 #' [setup_SurvivalOutcome]; `NULL` for rtemis's convention, the last column.
 #' @param features Optional Character vector: Names of the predictor columns;
 #' `NULL` for every column except the outcome.
-#' @param weights Optional Character: Column name in training data to use as observation weights.
-#' If NULL, no weights are used.
+#' @param weights Optional Character: Name of the column of case weights, which the training data
+#' and the validation data must have. The test data need no such column. If NULL, no weights are used.
 #' @param positive_class Character or NULL: For binary classification, the
 #' outcome level to treat as positive. NULL keeps the existing factor level order.
 #' @param preprocessor_config Optional `SupervisedPreprocessorConfig`: Configuration for data preprocessing.
@@ -638,8 +638,9 @@ method(print, SuperConfigTabular) <- function(x, output_type = NULL, ...) {
 #' @param features Optional Character vector: Names of the predictor
 #' columns; `NULL` for every column except the outcome.
 #' @param dat_test data.frame, data.table, or `NULL`.
-#' @param weights Optional Character: Column name in `dat_training` used
-#'   as observation weights.
+#' @param weights Optional Character: Name of the column of case weights,
+#'   which `dat_training` and `dat_validation` must have. `dat_test` needs no
+#'   such column.
 #' @param positive_class Optional Character: For binary classification, the
 #'   outcome level to treat as positive; forwarded to [train] which reorders
 #'   the outcome factor via [set_positive_class]. `NULL` keeps the existing

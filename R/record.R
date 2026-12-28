@@ -444,6 +444,12 @@ provenance_of <- function(x, status = "completed", cause = NULL) {
   started <- if (is.null(session)) NULL else session@started
   finished <- if (is.null(session)) NULL else session@finished
   info <- if (has("session_info")) prop(x, "session_info") else list()
+  # A model read from a file can lack the property.
+  inputs <- if (
+    has("input_fingerprints") && prop_exists(x, "input_fingerprints")
+  ) {
+    prop(x, "input_fingerprints")
+  }
   Provenance(
     # Captured versions describe the training environment even after reload.
     implementation = Implementation(
@@ -465,7 +471,11 @@ provenance_of <- function(x, status = "completed", cause = NULL) {
     },
     status = status,
     cause = cause,
-    data_training = if (has("data_fingerprint")) prop(x, "data_fingerprint")
+    data_training = if (has("data_fingerprint")) prop(x, "data_fingerprint"),
+    data_validation = inputs[["data_validation"]],
+    data_test = inputs[["data_test"]],
+    weights_training = inputs[["weights_training"]],
+    weights_validation = inputs[["weights_validation"]]
   )
 } # /rtemis::provenance_of
 
@@ -645,7 +655,10 @@ fold_record <- function(model, index, input = model@config) {
   if (!is.null(model@tuner)) {
     out[["tuning"]] <- c(
       model@tuner@tuning_results[c("param_grid", "training", "validation")],
-      list(best = model@tuner@best_hyperparameters)
+      list(
+        best = model@tuner@best_hyperparameters,
+        case_weighted = isTRUE(model@tuner@tuning_results[["case_weighted"]])
+      )
     )
   }
   # What this fold scored, in full: the confusion matrix and per-class rows as

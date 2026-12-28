@@ -8,62 +8,116 @@
 #' A config is a recipe over a data *path*, so it names the column holding the
 #' case weights. Training takes the values as a
 #' vector and expects the frame to hold features and the outcome only, so the
-#' column is read out here and dropped -- from the validation and test sets too,
-#' whose columns have to match the training features. Only the training set's
-#' values are returned: weights apply to fitting.
+#' column is read out here and dropped from every set, whose columns have to
+#' match the training features. The training and the validation set must have
+#' the column. The test set needs none: a test metric counts each case once.
 #'
-#' @param datasets Named list of tabular data or NULL: the training, validation
-#'   and test sets, training first.
+#' @param datasets List of tabular data or NULL: the training, validation, and
+#'   test sets, in this order.
 #' @param column Character or NULL: Name of the weights column.
 #'
-#' @return Named list with `datasets` (the same list, column removed) and
-#'   `weights` (numeric vector, or NULL when `column` is NULL).
+#' @return Named list with `datasets` (the same list, column removed),
+#'   `weights`, and `weights_validation` (numeric vectors, or NULL when `column`
+#'   is NULL or the set is).
 #'
 #' @author EDG
 #' @keywords internal
 #' @noRd
 resolve_weights_column <- function(datasets, column) {
   if (is.null(column)) {
-    return(list(datasets = datasets, weights = NULL))
+    return(list(datasets = datasets, weights = NULL, weights_validation = NULL))
   }
-  training <- datasets[[1L]]
-  if (!column %in% names(training)) {
-    rtemis.core::abort(
-      "`weights` names column '",
-      column,
-      "', which the training data does not have. Columns: ",
-      paste(names(training), collapse = ", "),
-      ".",
-      class = c("rtemis_value_error", "rtemis_input_error")
-    )
+  read_weights <- function(dataset, name) {
+    if (is.null(dataset)) {
+      return(NULL)
+    }
+    if (!column %in% names(dataset)) {
+      rtemis.core::abort(
+        "`weights` must name a column of the ",
+        name,
+        " data, which has no column '",
+        column,
+        "'. Columns: ",
+        paste(names(dataset), collapse = ", "),
+        ".",
+        class = c("rtemis_value_error", "rtemis_input_error")
+      )
+    }
+    if (identical(column, names(dataset)[[NCOL(dataset)]])) {
+      rtemis.core::abort(
+        "`weights` must name a column other than the outcome; '",
+        column,
+        "' is the last column of the ",
+        name,
+        " data, which is the outcome.",
+        class = c("rtemis_value_error", "rtemis_input_error")
+      )
+    }
+    weights <- dataset[[column]]
+    if (!is.numeric(weights)) {
+      rtemis.core::abort(
+        "Weights column '",
+        column,
+        "' of the ",
+        name,
+        " data must be numeric, not ",
+        class(weights)[[1L]],
+        ".",
+        class = c("rtemis_type_error", "rtemis_data_error")
+      )
+    }
+    as.numeric(weights)
   }
-  if (identical(column, names(training)[[NCOL(training)]])) {
-    rtemis.core::abort(
-      "`weights` names column '",
-      column,
-      "', which is the outcome (the last column).",
-      class = c("rtemis_value_error", "rtemis_input_error")
-    )
-  }
-  weights <- training[[column]]
-  if (!is.numeric(weights)) {
-    rtemis.core::abort(
-      "Weights column '",
-      column,
-      "' must be numeric, not ",
-      class(weights)[[1L]],
-      ".",
-      class = c("rtemis_type_error", "rtemis_data_error")
-    )
-  }
+  weights <- read_weights(datasets[[1L]], "training")
+  weights_validation <- read_weights(datasets[[2L]], "validation")
   datasets <- lapply(datasets, function(dataset) {
     if (is.null(dataset) || !column %in% names(dataset)) {
       return(dataset)
     }
     exc(dataset, column)
   })
-  list(datasets = datasets, weights = as.numeric(weights))
+  list(
+    datasets = datasets,
+    weights = weights,
+    weights_validation = weights_validation
+  )
 } # /rtemis::resolve_weights_column
+
+
+# %% arrange_config_data ----
+#' Arrange the data of a config for `train()`
+#'
+#' Selects the outcome and the features the config names, and reads the case
+#' weights out of the training and the validation set.
+#'
+#' @param x `SuperConfig` object.
+#' @param dat_training Tabular data: Training set.
+#' @param dat_validation Optional tabular data: Validation set.
+#' @param dat_test Optional tabular data: Test set, which needs no weights
+#'   column.
+#'
+#' @return `resolve_weights_column()` output.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+arrange_config_data <- function(x, dat_training, dat_validation, dat_test) {
+  arrange <- function(dat, weights = x@weights) {
+    if (is.null(dat)) {
+      NULL
+    } else {
+      project_frame(dat, x@outcome, x@features, weights)
+    }
+  }
+  resolve_weights_column(
+    list(
+      arrange(dat_training),
+      arrange(dat_validation),
+      arrange(dat_test, intersect(x@weights, names(dat_test)))
+    ),
+    x@weights
+  )
+} # /rtemis::arrange_config_data
 
 
 # %% config_column_roles ----
@@ -104,7 +158,10 @@ config_column_roles <- function(x) {
 #' @param dat_validation Tabular data: Validation set data, with the predictors of the training
 #' data in name, order, and type (numeric or factor).
 #' @param dat_test Tabular data: Test set data, with the same requirement.
-#' @param weights Optional vector of case weights.
+#' @param weights Optional Numeric vector [0, Inf): Case weights of the training data, one per row
+#' of `x`. See the Case weights section.
+#' @param weights_validation Optional Numeric vector [0, Inf): Case weights of `dat_validation`, one
+#' per row.
 #' @param preprocessor_config Optional SupervisedPreprocessorConfig object: Setup using [setup_SupervisedPreprocessor].
 #' @param decomposition_config Optional DecompositionConfig object: Setup using a decomposition
 #'  `setup_*` function.
@@ -191,6 +248,22 @@ config_column_roles <- function(x) {
 #' `predict(mod, newdata, times = )` returns survival probabilities at chosen times. Tuning
 #' minimizes the integrated Brier score by default; see [survival_metrics] for the metrics.
 #'
+#' **Case weights**
+#'
+#' `weights` and `weights_validation` choose the model; no reported metric is weighted.
+#'
+#' - `weights` enters the fit. Tuning weights the held-out cases of each resample by it as well,
+#'   and averages the metric over resamples with each counting once.
+#' - `weights_validation` enters the choice an algorithm makes on `dat_validation`: the number of
+#'   leaves of LINAD and the number of epochs of MLP. For these two algorithms, `weights` and
+#'   `weights_validation` are given together. Every other algorithm takes `dat_validation` for its
+#'   metrics alone, and `weights_validation` has no effect.
+#' - The training, validation, and test metrics of the returned model count each case once.
+#'
+#' `ifw = TRUE` in the hyperparameters of a classification sets the case weights of both sets, from
+#' the class frequencies of the training outcome. It is not combined with `weights`, and the tuning
+#' metric does not take it.
+#'
 #' **Resampling**
 #'
 #' An outer resampling method with replacement combined with inner resampling
@@ -255,6 +328,7 @@ train <- function(
   dat_validation = NULL,
   dat_test = NULL,
   weights = NULL,
+  weights_validation = NULL,
   preprocessor_config = NULL, # SupervisedPreprocessorConfig
   decomposition_config = NULL, # DecompositionConfig
   hyperparameters = NULL, # Hyperparameters
@@ -280,22 +354,18 @@ train <- function(
     # dispatch applies, so a config means the same thing whether its data
     # arrived as a file or over the wire. With both properties NULL this is a
     # no-op and rtemis's last-column convention applies.
-    live_frames <- lapply(
-      list(x@dat_training, x@dat_validation, x@dat_test),
-      function(dat) {
-        if (is.null(dat)) {
-          NULL
-        } else {
-          project_frame(dat, x@outcome, x@features, x@weights)
-        }
-      }
+    resolved <- arrange_config_data(
+      x,
+      x@dat_training,
+      x@dat_validation,
+      x@dat_test
     )
-    resolved <- resolve_weights_column(live_frames, x@weights)
     train_args <- list(
       x = resolved[["datasets"]][[1L]],
       dat_validation = resolved[["datasets"]][[2L]],
       dat_test = resolved[["datasets"]][[3L]],
       weights = resolved[["weights"]],
+      weights_validation = resolved[["weights_validation"]],
       preprocessor_config = x@preprocessor_config,
       decomposition_config = x@decomposition_config,
       hyperparameters = x@hyperparameters,
@@ -347,33 +417,14 @@ train <- function(
     # the reason `character2factor` is: the three sets must have the same
     # columns. With both properties NULL this is a no-op and rtemis's convention
     # applies.
-    dat_training <- project_frame(
-      dat_training,
-      x@outcome,
-      x@features,
-      x@weights
-    )
-    if (!is.null(dat_validation)) {
-      dat_validation <- project_frame(
-        dat_validation,
-        x@outcome,
-        x@features,
-        x@weights
-      )
-    }
-    if (!is.null(dat_test)) {
-      dat_test <- project_frame(dat_test, x@outcome, x@features, x@weights)
-    }
+    resolved <- arrange_config_data(x, dat_training, dat_validation, dat_test)
     # Call train() with data and other parameters from config
-    resolved <- resolve_weights_column(
-      list(dat_training, dat_validation, dat_test),
-      x@weights
-    )
     train_args <- list(
       x = resolved[["datasets"]][[1L]],
       dat_validation = resolved[["datasets"]][[2L]],
       dat_test = resolved[["datasets"]][[3L]],
       weights = resolved[["weights"]],
+      weights_validation = resolved[["weights_validation"]],
       preprocessor_config = x@preprocessor_config,
       decomposition_config = x@decomposition_config,
       hyperparameters = x@hyperparameters,
@@ -418,6 +469,20 @@ train <- function(
     )
   }
 
+  # First, since a config passed by position arrives here.
+  check_case_weights(weights, NROW(x))
+  check_case_weights(
+    weights_validation,
+    # Without a validation set, `check_weights_use()` states what is missing.
+    if (is.null(dat_validation)) {
+      length(weights_validation)
+    } else {
+      NROW(dat_validation)
+    },
+    arg = "weights_validation",
+    cases = "validation"
+  )
+
   if (is.null(hyperparameters)) {
     hyperparameters <- setup_Ranger()
   }
@@ -452,10 +517,9 @@ train <- function(
   # `dat_training_path` stays unset for an in-memory run -- data identity is the
   # provenance block's `DataFingerprint`, not a path.
   input_config <- setup_SuperConfig(
-    # Column names, known where a config named them. `weights` here is the
-    # vector itself, which a config cannot hold: a run on data passed directly
-    # leaves the names unset, and a weighted one is identifiable from its
-    # `DataFingerprint`.
+    # Column names, known where a config named them. A run on data passed
+    # directly leaves them unset; its provenance holds the fingerprints of the
+    # weights.
     outcome = column_roles[["outcome"]],
     features = column_roles[["features"]],
     weights = column_roles[["weights"]],
@@ -526,6 +590,18 @@ train <- function(
   if (!is.null(tuner_config)) {
     check_is_S7(tuner_config, TunerConfig)
   }
+
+  # Before any fit: a fit fails on these within a resample, where a tolerant
+  # failure policy drops it.
+  check_weights_use(
+    weights,
+    weights_validation,
+    has_validation = !is.null(dat_validation),
+    hyperparameters = hyperparameters,
+    tuner_config = tuner_config,
+    type = type,
+    verbosity = verbosity
+  )
 
   # Only decomposition algorithms that can be applied to new data are allowed:
   # the transformation learned on the training data is applied to the
@@ -637,6 +713,20 @@ train <- function(
     data_fingerprint(x)
   } else {
     NULL
+  }
+  input_fingerprints <- if (is_root) {
+    lapply(
+      Filter(
+        Negate(is.null),
+        list(
+          data_validation = dat_validation,
+          data_test = dat_test,
+          weights_training = weights,
+          weights_validation = weights_validation
+        )
+      ),
+      data_fingerprint
+    )
   }
   root_node <- if (session_created) {
     node_enter("train", label = paste(algorithm, type))
@@ -786,6 +876,11 @@ train <- function(
       x_resampling,
       config = outer_resampling_config,
       verbosity = verbosity
+    )
+    check_resample_weights(
+      weights,
+      outer_resampler@resamples,
+      held_out = FALSE
     )
     n_outer <- outer_resampler@config@n_resamples
     outer_workers <- workers[["outer_resampling"]]
@@ -1111,20 +1206,15 @@ train <- function(
     }
 
     # IFW ----
-    # Weight calculation must follow preprocessing since N cases may change.
     if (type == "Classification" && isTRUE(hyperparameters[["ifw"]])) {
-      if (!is.null(weights)) {
-        rtemis.core::abort(
-          "Custom weights are defined, but IFW is set to TRUE.",
-          class = c("rtemis_value_error", "rtemis_input_error")
-        )
-      } else {
-        weights <- ifw(x[[ncols]], type = "case_weights", verbosity = verbosity)
-      }
+      ifw_weights <- ifw_case_weights(
+        x[[ncols]],
+        y_validation = if (!is.null(dat_validation)) dat_validation[[ncols]],
+        verbosity = verbosity
+      )
+      weights <- ifw_weights[["weights"]]
+      weights_validation <- ifw_weights[["weights_validation"]]
     } # /IFW
-    # Whatever produced them, the weights reach every algorithm from here, so
-    # their assumptions are checked here, once for every backend.
-    check_case_weights(weights, NROW(x))
 
     # Train algorithm ----
     # The device is named once per run, in the resources line.
@@ -1150,6 +1240,11 @@ train <- function(
     } else {
       NULL
     }
+    weights_validation_for_training <- if (
+      !is.null(dat_validation_for_training)
+    ) {
+      weights_validation
+    }
 
     # A metric of an incomplete case is missing or rests on the other cases, so
     # an algorithm that takes no missing predictor scores complete sets alone.
@@ -1169,6 +1264,7 @@ train <- function(
       x = x,
       weights = weights,
       dat_validation = dat_validation_for_training,
+      weights_validation = weights_validation_for_training,
       execution_config = execution_config, # used by LightRuleFit
       verbosity = verbosity
     )
@@ -1363,6 +1459,7 @@ train <- function(
   # and one record per `train()` call is the design (see config-artifacts.md).
   if (is_root) {
     mod@config <- input_config
+    mod@input_fingerprints <- input_fingerprints
   }
 
   # Finalize observability session ----

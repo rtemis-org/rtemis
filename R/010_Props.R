@@ -5003,7 +5003,7 @@ tuning_schema <- function() {
       description = paste0(
         "Each candidate's ",
         sample,
-        " metrics, one row per candidate per inner resample."
+        " metrics, one row per candidate: the aggregate over inner resamples."
       ),
       oneOf = list(
         rows(
@@ -5048,6 +5048,13 @@ tuning_schema <- function() {
         type = "object",
         description = "The winning combination, keyed by hyperparameter.",
         additionalProperties = scalar
+      ),
+      case_weighted = list(
+        type = "boolean",
+        description = paste(
+          "Whether the training and validation metrics of the candidates count",
+          "each case by its case weight. Every inner resample counts once."
+        )
       )
     ),
     required = I(c("param_grid", "training", "validation", "best")),

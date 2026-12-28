@@ -73,12 +73,14 @@ SHAP_MODEL_BASELINE_ESTIMATORS <- c("TreeSHAP")
 
 # The two value functions, which answer different questions and disagree
 # whenever features are correlated. Neither is the correct one: the choice is
-# the question being asked (Chen, Janizek, Lundberg and Lee, 2020).
+# the question being asked (Chen, Janizek, Lundberg, and Lee, 2020).
 SHAP_PERTURBATIONS <- c("interventional", "conditional")
 
 # The scale contributions are additive on. Regression has only the outcome
-# scale, which is "margin" here; classification adds the probability scale, on
-# which contributions do NOT sum to the prediction.
+# scale and survival only that of the risk score, each "margin" here;
+# classification adds the probability scale, on which the kernel estimator
+# decomposes the predicted probability. Contributions on the margin do not sum to
+# it.
 SHAP_SCALES <- c("margin", "probability")
 
 # Which feature space a contribution matrix is indexed by. `supervised_features()`
@@ -230,7 +232,7 @@ SHAPConfig <- schema_class(
       enum = SHAP_SCALES,
       nullable = TRUE,
       default_on_null = TRUE,
-      description = "Scale contributions are additive on. Unset sets it from the outcome type."
+      description = "Scale contributions are additive on. margin is the scale of the model's own output: the outcome of a regression, the risk score of a survival model, and the additive scale of a classifier, such as the log odds. probability applies to a classification alone. Unset sets it from the outcome type and the estimator."
     ),
     background_n = prop_integer(
       NULL,
@@ -308,9 +310,10 @@ method(desc, ExplanationConfig) <- function(x) {
 #'
 #' **`scale` decides whether the contributions add up.** They are additive on
 #' the scale they are computed on. For regression that is the outcome and there
-#' is nothing to choose. For classification the model's additive scale is the
-#' margin, and probability is a nonlinear transform of it, so contributions on
-#' the probability scale do **not** sum to the predicted probability.
+#' is nothing to choose, and for survival it is the model's risk score. For
+#' classification the model's additive scale is the margin, and probability is a
+#' nonlinear transform of it, so contributions on the margin do **not** sum to
+#' the predicted probability.
 #'
 #' **`estimator` defaults to `"auto"`,** which uses the exact
 #' estimator wherever the algorithm has one and the model-agnostic kernel
@@ -332,7 +335,8 @@ method(desc, ExplanationConfig) <- function(x) {
 #' @param perturbation Optional Character \{"interventional", "conditional"\}:
 #' Value function. NULL uses the resolved estimator's documented default.
 #' @param scale Optional Character \{"margin", "probability"\}: Scale the
-#' contributions are additive on. NULL sets it from the outcome type.
+#' contributions are additive on. NULL sets it from the outcome type and the
+#' estimator. `"probability"` applies to a classification alone.
 #' @param background_n Optional Integer [1, Inf): Cases to subsample from the
 #' background data. NULL uses all of it.
 #' @param n_coalitions Optional Integer [2, Inf): Most feature subsets the
@@ -427,10 +431,10 @@ Explanation <- new_class(
 #' `Explanation` subclass holding Shapley additive contributions.
 #'
 #' @details
-#' `@phi` is a named list of `n x p` numeric matrices, one per class. Regression
-#' and binary classification are length-1 -- binary is explained on the positive
-#' class, the negative being its exact negation -- so binary and multiclass
-#' share one structure, as `prob_matrix()` does for predictions.
+#' `@phi` is a named list of `n x p` numeric matrices, one per class. Regression,
+#' survival, and binary classification are length-1 -- binary is explained on the
+#' positive class, the negative being its exact negation -- so binary and
+#' multiclass share one structure, as `prob_matrix()` does for predictions.
 #'
 #' `@phi_encoded` holds the same contributions in the fitted backend's own
 #' column space, and is NULL when no encoding intervened and the two would be
@@ -492,7 +496,7 @@ SHAP <- new_class(
     }
     if (is.null(names(self@phi)) || !all(nzchar(names(self@phi)))) {
       return(
-        "@phi must be named: one entry per class, or one for a regression outcome."
+        "@phi must be named: one entry per class, or one for a regression or survival outcome."
       )
     }
     if (!all(vapply(self@phi, is.matrix, logical(1L)))) {
@@ -659,7 +663,7 @@ method(desc, SHAP) <- function(x) {
 #' `Supervised` draws the same line for its prediction vectors.
 #'
 #' The mean absolute contribution per feature is published, being the summary a
-#' consumer would otherwise compute from the whole matrix in order to rank
+#' consumer would otherwise compute from the whole matrix to rank
 #' features.
 #'
 #' @param x `SHAP` object.

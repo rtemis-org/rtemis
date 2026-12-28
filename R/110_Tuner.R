@@ -273,7 +273,9 @@ Tuner <- new_class(
     type = class_character,
     hyperparameters = Hyperparameters,
     tuner_config = TunerConfig,
-    tuning_results = class_list, # with 2 elements: metrics_training, metrics_validation
+    # `param_grid`, `training`, `validation`, `case_weighted`, `n_combinations`,
+    # and `resampler_config`, as `tune_GridSearch()` builds them.
+    tuning_results = class_list,
     best_hyperparameters = class_list,
     # Which member of a `HyperparametersSet` the winning combination came from,
     # or NULL when the search was over a single object. Kept beside
@@ -385,7 +387,11 @@ method(print, GridSearch) <- function(x, header = TRUE, ...) {
     x@tuner_config[["metric"]],
     "was",
     ifelse(x@tuner_config[["maximize"]], "maximized", "minimized"),
-    "with the following config:\n"
+    if (isTRUE(x@tuning_results[["case_weighted"]])) {
+      "over the case-weighted resamples, with the following config:\n"
+    } else {
+      "with the following config:\n"
+    }
   )
   printls(x@best_hyperparameters)
   invisible(x)
@@ -428,7 +434,11 @@ method(repr, GridSearch) <- function(
     x@tuner_config[["metric"]],
     "was",
     ifelse(x@tuner_config[["maximize"]], "maximized", "minimized"),
-    "with the following config:\n"
+    if (isTRUE(x@tuning_results[["case_weighted"]])) {
+      "over the case-weighted resamples, with the following config:\n"
+    } else {
+      "with the following config:\n"
+    }
   )
   out <- paste(
     out,

@@ -114,15 +114,15 @@ review_auc_delong <- function(prob, positive, level) {
 #' @param v Numeric vector.
 #' @param level Numeric (0, 1): Confidence level.
 #'
-#' @return Numeric vector of length 2; `NA` with fewer than two values or zero
-#'   spread, where the t interval is undefined.
+#' @return Numeric vector of length 2; `NA` with fewer than two values, zero
+#'   spread, or a missing value, where the t interval is undefined.
 #'
 #' @author EDG
 #' @keywords internal
 #' @noRd
 review_mean_interval <- function(v, level) {
   n <- length(v)
-  if (n < 2L || !(stats::sd(v) > 0)) {
+  if (n < 2L || !isTRUE(stats::sd(v) > 0)) {
     return(c(NA_real_, NA_real_))
   }
   half <- stats::qt(1 - (1 - level) / 2, df = n - 1L) * stats::sd(v) / sqrt(n)
@@ -299,13 +299,21 @@ review_interval_outcome <- function(interval, reference) {
 #' @param outcome Character: One of `REVIEW_BASELINE_OUTCOMES`.
 #' @param what Character: What was compared, as the subject of a sentence.
 #' @param baseline_text Character: The baseline, as the end of a sentence.
+#' @param suggestion Optional Character: What to do where the model is not
+#'   better.
 #'
 #' @return `ReviewFinding` object.
 #'
 #' @author EDG
 #' @keywords internal
 #' @noRd
-review_baseline_finding <- function(code, outcome, what, baseline_text) {
+review_baseline_finding <- function(
+  code,
+  outcome,
+  what,
+  baseline_text,
+  suggestion = NULL
+) {
   new_review_finding(
     code = code,
     severity = if (outcome == "better") "note" else "warning",
@@ -319,7 +327,8 @@ review_baseline_finding <- function(code, outcome, what, baseline_text) {
         baseline_text,
         "; limited precision can cause this."
       )
-    )
+    ),
+    suggestion = if (outcome != "better") suggestion
   )
 } # /rtemis::review_baseline_finding
 
@@ -332,6 +341,8 @@ review_baseline_finding <- function(code, outcome, what, baseline_text) {
 #' and with each case once, its test outcome, test predictions,
 #' positive-class test probabilities (binary classification only), its
 #' training and test metrics as one-row data.frames, and its predictor counts.
+#' A survival outcome is a `survival_outcome` vector, and the fold of a survival
+#' model also has `brier`, the case losses of its test set.
 #'
 #' @param x `Supervised` or `SupervisedRes` object.
 #'
@@ -345,10 +356,12 @@ review_folds <- function(x) {
   models <- if (resampled) x@models else list(x)
   lapply(seq_along(models), function(j) {
     m <- models[[j]]
+    y_training <- review_outcome(m@y_training)
+    y_test <- review_outcome(m@y_test)
     # A bootstrap resample draws some cases more than once. The baseline is
     # fit to the resample as the model saw it; counting cases counts each
     # once.
-    y_training_cases <- m@y_training
+    y_training_cases <- y_training
     if (resampled) {
       idx <- x@outer_resampler@resamples[[x@resample_ids[[j]]]]
       if (length(idx) == length(y_training_cases)) {
@@ -362,12 +375,15 @@ review_folds <- function(x) {
       if (m@type == "Classification") metrics[["overall"]] else metrics@metrics
     }
     list(
-      y_training = m@y_training,
+      y_training = y_training,
       y_training_cases = y_training_cases,
-      y_test = m@y_test,
+      y_test = y_test,
       predicted_test = m@predicted_test,
       prob_test = if (m@type == "Classification") {
         positive_prob(m@predicted_prob_test)
+      },
+      brier = if (m@type == "Survival" && !is.null(y_test)) {
+        review_survival_losses(y_test, m@predicted_test, y_training)
       },
       metrics_training = one_row(m@metrics_training),
       metrics_test = one_row(m@metrics_test),
@@ -375,6 +391,112 @@ review_folds <- function(x) {
     )
   })
 } # /rtemis::review_folds
+
+
+# %% review_outcome ----
+# The outcome as a vector, which can be subset and concatenated.
+review_outcome <- function(y) {
+  if (S7_inherits(y, SurvivalOutcome)) pool_survival_outcomes(list(y)) else y
+}
+
+
+# %% review_survival_losses ----
+#' Case losses of a survival model and of the training Kaplan-Meier curve
+#'
+#' Both are scored at the same times and with the same censoring weights, so
+#' the mean of `loss` is the integrated Brier score `survival_metrics()`
+#' reports, and the case losses are paired.
+#'
+#' @param true `survival_outcome` vector: Test outcomes.
+#' @param predicted `SurvivalPrediction` object: Prediction for the same cases.
+#' @param true_training `survival_outcome` vector: Outcomes of the training
+#'   cases.
+#'
+#' @return Named list: `loss` and `loss_baseline`, one value per case, and
+#'   `horizon`, the last time scored, NA where the score is undefined.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+review_survival_losses <- function(true, predicted, true_training) {
+  scored <- scored_curves(predicted, true_training)
+  loss <- function(survival) {
+    integrated_brier_loss(
+      survival_time(true),
+      survival_event(true),
+      survival,
+      scored[["times"]],
+      scored[["uncensored"]]
+    )
+  }
+  curve <- kaplan_meier(true_training)
+  baseline <- step_columns(
+    matrix(curve[["survival"]], nrow = 1L),
+    curve[["time"]],
+    scored[["times"]]
+  )
+  list(
+    loss = loss(scored[["survival"]]),
+    loss_baseline = loss(baseline[rep(1L, length(true)), , drop = FALSE]),
+    horizon = scored[["horizon"]] %||% NA_real_
+  )
+} # /rtemis::review_survival_losses
+
+
+# %% review_brier_label ----
+#' Name of the integrated Brier score with the period it covers
+#'
+#' @param folds List from `review_folds()`, of a survival model with test sets.
+#'
+#' @return Character: The period is left out where the resamples cover
+#'   different ones.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+review_brier_label <- function(folds) {
+  horizon <- review_shared_horizon(folds)
+  paste0(
+    "integrated Brier score",
+    if (!is.na(horizon)) {
+      unit <- survival_time_unit(folds[[1L]][["y_training"]])
+      paste0(
+        if (is.null(unit)) " up to time " else " up to ",
+        format_time(horizon, unit)
+      )
+    }
+  )
+} # /rtemis::review_brier_label
+
+
+# %% review_scale_suggestion ----
+#' Suggest tuning the width of the survival curves
+#'
+#' XGBoost takes the scale of its time distribution as a hyperparameter, so an
+#' unsuitable value gives curves that are too steep or too flat for every case.
+#'
+#' @param x `Supervised` object.
+#'
+#' @return Character, or NULL for another algorithm or a tuned scale.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+review_scale_suggestion <- function(x) {
+  name <- "aft_loss_distribution_scale"
+  if (
+    x@algorithm != "XGBoost" ||
+      (!is.null(x@tuner) && name %in% names(x@tuner@best_hyperparameters))
+  ) {
+    return(NULL)
+  }
+  paste0(
+    "Tune ",
+    name,
+    ", which sets how steep the survival curves of XGBoost are and is not ",
+    "estimated by the fit."
+  )
+} # /rtemis::review_scale_suggestion
 
 
 # %% review_test_cases ----
@@ -496,6 +618,53 @@ review_regression_intervals <- function(y, predicted, level) {
 } # /rtemis::review_regression_intervals
 
 
+# %% review_survival_intervals ----
+#' Test estimates and intervals for survival metrics (single split)
+#'
+#' The integrated Brier score is a mean over cases and has a t interval. The
+#' interval of the concordance index is a normal approximation with the
+#' infinitesimal jackknife standard error, unset where that is 0, as for a
+#' perfect ordering. Both describe the fitted model, given the censoring
+#' weights of the training cases.
+#'
+#' @param fold One fold from `review_folds()`.
+#' @param level Numeric (0, 1): Confidence level.
+#'
+#' @return Named list as for `review_classification_intervals()`.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+review_survival_intervals <- function(fold, level) {
+  loss <- fold[["brier"]][["loss"]]
+  concordance <- harrell_concordance(
+    fold[["y_test"]],
+    fold[["predicted_test"]]@risk_score,
+    se = TRUE
+  )
+  estimate <- concordance[[1L]]
+  half <- stats::qnorm(1 - (1 - level) / 2) * concordance[[2L]]
+  list(
+    integrated_brier_score = c(
+      mean(loss),
+      if (anyNA(loss)) {
+        c(NA_real_, NA_real_)
+      } else {
+        pmax(0, review_mean_interval(loss, level))
+      }
+    ),
+    concordance = c(
+      estimate,
+      if (isTRUE(half > 0)) {
+        c(max(0, estimate - half), min(1, estimate + half))
+      } else {
+        c(NA_real_, NA_real_)
+      }
+    )
+  )
+} # /rtemis::review_survival_intervals
+
+
 # %% review_pooled ----
 #' Pooled out-of-sample values of a resampled model (descriptive)
 #'
@@ -539,6 +708,41 @@ review_pooled <- function(y, predicted, prob, binclasspos) {
     )
   }
 } # /rtemis::review_pooled
+
+
+# %% review_pooled_survival ----
+#' Pooled integrated Brier score of a resampled survival model (descriptive)
+#'
+#' The score depends on the last time it covers, so it is pooled only where
+#' every resample covers the same period. Concordance is not pooled: it would
+#' rank risk scores from different fitted models against each other.
+#'
+#' @param folds List from `review_folds()`.
+#'
+#' @return Named numeric vector, or NULL where the score is not pooled.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+review_pooled_survival <- function(folds) {
+  if (is.na(review_shared_horizon(folds))) {
+    return(NULL)
+  }
+  losses <- lapply(folds, function(f) f[["brier"]][["loss"]])
+  c(integrated_brier_score = mean(unlist(losses)))
+} # /rtemis::review_pooled_survival
+
+
+# %% review_shared_horizon ----
+# Last time of the integrated Brier score, NA where the resamples differ.
+review_shared_horizon <- function(folds) {
+  horizon <- unique(vapply(
+    folds,
+    function(f) f[["brier"]][["horizon"]],
+    numeric(1L)
+  ))
+  if (length(horizon) == 1L) horizon else NA_real_
+}
 
 
 # %% review_performance ----
@@ -614,7 +818,7 @@ review_performance <- function(folds, intervals, pooled) {
 #' @param folds List from `review_folds()`.
 #' @param minority Integer vector: The case count each fold's ratio uses --
 #'   minority-class training cases for classification, training cases for
-#'   regression.
+#'   regression, training cases with the event for survival.
 #'
 #' @return Named list with every member of `SupervisedReview@sample`.
 #'
@@ -665,6 +869,7 @@ review_sample <- function(x, folds, minority) {
 #'   (estimate, lower, upper; single split), `fold_test` (headline per fold),
 #'   `folds_better` (count), `absent` (classes absent from the test set, or
 #'   for resampled models the number of resamples missing a class),
+#'   `no_events` (number of test sets without an event; survival),
 #'   `min_cases_per_predictor`, `level`.
 #'
 #' @return List of `ReviewFinding`.
@@ -761,6 +966,33 @@ review_sample_findings <- function(x, sample, context) {
           )
         },
         suggestion = "Stratify the split by outcome class."
+      )
+    )
+  }
+  no_events <- context[["no_events"]] %||% 0L
+  if (no_events > 0L) {
+    findings <- c(
+      findings,
+      new_review_finding(
+        code = "NO_TEST_EVENTS",
+        severity = "note",
+        message = if (resampled) {
+          paste0(
+            "In ",
+            no_events,
+            " of ",
+            sample[["n_resamples"]],
+            " resamples, no test case had the event; concordance is undefined ",
+            "for those resamples."
+          )
+        } else {
+          "No test case had the event; concordance is undefined."
+        },
+        suggestion = if (resampled) {
+          "Use fewer resamples, so that each test set has cases with the event."
+        } else {
+          "Use a test set that has cases with the event."
+        }
       )
     )
   }
@@ -864,17 +1096,23 @@ review_sample_findings <- function(x, sample, context) {
         message = paste0(
           "There are ",
           fmt_review_num(sample[["cases_per_predictor"]]),
-          if (x@type == "Classification") {
-            " minority-class training cases"
-          } else {
-            " training cases"
-          },
+          switch(
+            x@type,
+            Classification = " minority-class training cases",
+            Regression = " training cases",
+            Survival = " training cases with the event"
+          ),
           " per learner column (",
           seen,
           "), fewer than ",
           format(context[["min_cases_per_predictor"]]),
-          ". This is a rule of thumb from logistic regression (events per ",
-          "variable), not a validated sample-size requirement for every ",
+          ". This is a rule of thumb from ",
+          if (x@type == "Survival") {
+            "proportional hazards regression"
+          } else {
+            "logistic regression"
+          },
+          " (events per variable), not a validated sample-size requirement for every ",
           "algorithm."
         ),
         suggestion = dim_suggestion
@@ -971,25 +1209,28 @@ review_gap_finding <- function(
 #' Observations about these test predictions. Constant predictions are
 #' reported when there are at least two test cases whose outcomes vary. For
 #' classification, constant labels with varying probabilities point to the
-#' decision threshold.
+#' decision threshold. A numeric prediction or a survival curve is also reported
+#' as constant where it is the same for every case of each resample and differs
+#' between resamples, as for models that reduce to an intercept.
 #'
+#' @param folds List from `review_folds()`.
 #' @param y Test outcome, pooled.
-#' @param predicted Test predictions, pooled.
+#' @param predicted Test predictions, pooled; NULL for a survival model.
 #' @param prob Optional pooled positive-class probabilities.
-#' @param classification Logical.
+#' @param type Character: Task of the model.
 #'
 #' @return List of `ReviewFinding`, possibly empty.
 #'
 #' @author EDG
 #' @keywords internal
 #' @noRd
-review_prediction_findings <- function(y, predicted, prob, classification) {
+review_prediction_findings <- function(folds, y, predicted, prob, type) {
   # With one test case, or an outcome that does not vary among the test
   # cases, identical predictions are expected and say nothing about the model.
   if (length(y) < 2L || length(unique(y)) < 2L) {
     return(list())
   }
-  if (classification) {
+  if (type == "Classification") {
     lv <- levels(y)
     predicted_levels <- unique(as.character(predicted))
     if (length(predicted_levels) == 1L) {
@@ -1042,22 +1283,62 @@ review_prediction_findings <- function(y, predicted, prob, classification) {
     }
     return(list())
   }
-  if (length(unique(predicted)) == 1L) {
-    return(list(new_review_finding(
-      code = "CONSTANT_PREDICTIONS",
-      severity = "warning",
-      message = paste0(
-        "All ",
-        length(y),
-        " test predictions were ",
-        fmt_review_num(predicted[[1L]]),
-        "."
-      ),
-      suggestion = "Check the outcome and the hyperparameters."
-    )))
+  survival <- type == "Survival"
+  message <- if (!survival && length(unique(predicted)) == 1L) {
+    paste0(
+      "All ",
+      length(y),
+      " test predictions were ",
+      fmt_review_num(predicted[[1L]]),
+      "."
+    )
+  } else if (review_constant_in_folds(folds)) {
+    paste0(
+      if (length(folds) > 1L) "In each resample, all" else "All",
+      " test cases had the same ",
+      if (survival) "predicted survival curve." else "prediction."
+    )
   }
-  list()
+  if (is.null(message)) {
+    return(list())
+  }
+  list(new_review_finding(
+    code = "CONSTANT_PREDICTIONS",
+    severity = "warning",
+    message = message,
+    suggestion = "Check the outcome and the hyperparameters."
+  ))
 } # /rtemis::review_prediction_findings
+
+
+# %% review_constant_in_folds ----
+#' Whether each test set received one prediction
+#'
+#' @param folds List from `review_folds()`, of a regression or survival model.
+#'
+#' @return Logical scalar. Test sets of one case, or of one outcome, are left
+#'   out; FALSE where none remains.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+review_constant_in_folds <- function(folds) {
+  varied <- Filter(function(f) length(unique(f[["y_test"]])) > 1L, folds)
+  length(varied) > 0L &&
+    all(vapply(
+      varied,
+      function(f) {
+        predicted <- f[["predicted_test"]]
+        if (S7_inherits(predicted, SurvivalPrediction)) {
+          curves <- predicted@survival
+          all(curves == rep(curves[1L, ], each = nrow(curves)))
+        } else {
+          length(unique(predicted)) == 1L
+        }
+      },
+      logical(1L)
+    ))
+} # /rtemis::review_constant_in_folds
 
 
 # %% review_tuned ----
@@ -1243,7 +1524,6 @@ method(review, SupervisedRes) <- function(
 #' @keywords internal
 #' @noRd
 review_supervised <- function(x, confidence_level, min_cases_per_predictor) {
-  check_task_supported(x@type, "review", supported = REVIEWED_TYPES)
   confidence_level <- confidence_level %||% 0.95
   min_cases_per_predictor <- min_cases_per_predictor %||% 10
   check_unit_open_scalar(confidence_level)
@@ -1272,19 +1552,25 @@ review_supervised <- function(x, confidence_level, min_cases_per_predictor) {
 #' @noRd
 review_body <- function(x, folds, level, min_cases_per_predictor) {
   classification <- x@type == "Classification"
+  survival <- x@type == "Survival"
   resampled <- S7_inherits(x, SupervisedRes)
   has_test <- !is.null(folds[[1L]][["y_test"]])
   intervals <- NULL
   pooled <- NULL
   class_counts <- NULL
   absent <- NULL
+  no_events <- NULL
+  predicted <- NULL
   prob <- NULL
   binclasspos <- NULL
 
   # Pooled test outcomes and predictions ----
   if (has_test) {
     y <- review_pool(folds, "y_test")
-    predicted <- review_pool(folds, "predicted_test")
+    # The predictions of a survival model are curves, scored within each fold.
+    if (!survival) {
+      predicted <- review_pool(folds, "predicted_test")
+    }
   }
   if (classification) {
     lv <- levels(folds[[1L]][["y_training"]])
@@ -1332,6 +1618,39 @@ review_body <- function(x, folds, level, min_cases_per_predictor) {
     headline <- "balanced_accuracy"
     headline_label <- "balanced accuracy"
     higher_is_better <- TRUE
+  } else if (survival) {
+    n_events <- function(y) as.integer(sum(survival_event(y)))
+    events <- vapply(
+      folds,
+      function(f) n_events(f[["y_training_cases"]]),
+      integer(1L)
+    )
+    censored <- vapply(
+      folds,
+      function(f) length(f[["y_training_cases"]]),
+      integer(1L)
+    ) -
+      events
+    minority <- events
+    class_counts <- data.frame(
+      level = c("event", "censored"),
+      training = c(min(events), min(censored)),
+      test = if (has_test) {
+        c(n_events(y), length(y) - n_events(y))
+      } else {
+        NA_integer_
+      }
+    )
+    if (has_test) {
+      no_events <- sum(vapply(
+        folds,
+        function(f) n_events(f[["y_test"]]) == 0L,
+        logical(1L)
+      ))
+    }
+    headline <- "integrated_brier_score"
+    headline_label <- if (has_test) review_brier_label(folds)
+    higher_is_better <- FALSE
   } else {
     minority <- vapply(
       folds,
@@ -1349,11 +1668,17 @@ review_body <- function(x, folds, level, min_cases_per_predictor) {
     if (!resampled) {
       intervals <- if (classification) {
         review_classification_intervals(y, predicted, prob, binclasspos, level)
+      } else if (survival) {
+        review_survival_intervals(folds[[1L]], level)
       } else {
         review_regression_intervals(y, predicted, level)
       }
     } else if (sample[["n_test_cases"]] == sample[["n_test"]]) {
-      pooled <- review_pooled(y, predicted, prob, binclasspos)
+      pooled <- if (survival) {
+        review_pooled_survival(folds)
+      } else {
+        review_pooled(y, predicted, prob, binclasspos)
+      }
     }
   }
   performance <- review_performance(folds, intervals, pooled)
@@ -1369,10 +1694,11 @@ review_body <- function(x, folds, level, min_cases_per_predictor) {
     findings_baseline <- compared[["findings"]]
     folds_better <- compared[["folds_better"]]
     findings_predictions <- review_prediction_findings(
+      folds,
       y,
       predicted,
       prob,
-      classification
+      x@type
     )
   }
 
@@ -1393,6 +1719,7 @@ review_body <- function(x, folds, level, min_cases_per_predictor) {
       },
       folds_better = folds_better,
       absent = absent,
+      no_events = no_events,
       min_cases_per_predictor = min_cases_per_predictor,
       level = level
     )
@@ -1427,6 +1754,10 @@ review_body <- function(x, folds, level, min_cases_per_predictor) {
       findings_baseline,
       findings_gap,
       tuning[["findings"]]
+    ),
+    limitations = c(
+      REVIEW_LIMITATIONS,
+      if (survival) REVIEW_LIMITATIONS_SURVIVAL
     )
   )
 } # /rtemis::review_body
@@ -1473,7 +1804,8 @@ review_baseline_row <- function(
 #' One fold's baseline predictions and per-case results
 #'
 #' The baseline is fit to the fold's training data as the model saw it: its
-#' most common class (classification) or mean outcome (regression).
+#' most common class (classification), mean outcome (regression), or
+#' Kaplan-Meier curve (survival).
 #'
 #' @param f One fold from `review_folds()`.
 #' @param binclasspos Optional Integer: Position of the positive level.
@@ -1507,6 +1839,8 @@ review_fold_baseline <- function(f, binclasspos) {
       out[["brier_baseline"]] <- (y01 - prevalence)^2
     }
     out
+  } else if (is_survival_outcome(y)) {
+    f[["brier"]]
   } else {
     training_mean <- mean(f[["y_training"]])
     list(
@@ -1525,7 +1859,8 @@ review_fold_baseline <- function(f, binclasspos) {
 #' A single split is compared with inference: the exact McNemar test for
 #' accuracy, the interval of balanced accuracy and AUC against their chance
 #' level, and paired t intervals of the per-case loss reduction for the Brier
-#' score, MSE, and MAE. Each verdict is two-sided at the review's confidence
+#' score, MSE, and MAE. For a survival model, the integrated Brier score is
+#' compared like the other losses and concordance like AUC. Each verdict is two-sided at the review's confidence
 #' level. A resampled model is described: the mean over resamples of the
 #' model's and the baseline's values, their mean difference, and the number
 #' of resamples where the model did better; no verdict, the resamples being
@@ -1622,6 +1957,15 @@ review_baseline_resampled <- function(
       resamples_compared = sum(available)
     )
   }
+  # A loss, lower where better, with its skill score.
+  loss_row <- function(metric, reference, model, baseline) {
+    out <- row(metric, reference, model, baseline, higher_is_better = FALSE)
+    available <- !is.na(model) & !is.na(baseline)
+    out[["skill"]] <- review_defined(
+      1 - mean(model[available]) / mean(baseline[available])
+    )
+    out
+  }
   if (x@type == "Classification") {
     rows <- list(
       row(
@@ -1642,51 +1986,45 @@ review_baseline_resampled <- function(
       rows <- c(rows, list(row("auc", "chance", auc, rep(0.5, length(auc)))))
     }
     if (!is.null(fb[[1L]][["brier"]])) {
-      brier <- per_fold("brier")
-      brier_baseline <- per_fold("brier_baseline")
-      brier_row <- row(
-        "brier_score",
-        "training_prevalence",
-        brier,
-        brier_baseline,
-        higher_is_better = FALSE
+      rows <- c(
+        rows,
+        list(loss_row(
+          "brier_score",
+          "training_prevalence",
+          per_fold("brier"),
+          per_fold("brier_baseline")
+        ))
       )
-      brier_row[["skill"]] <- 1 - mean(brier) / mean(brier_baseline)
-      rows <- c(rows, list(brier_row))
     }
     folds_better <- rows[[2L]][["resamples_better"]]
-  } else {
-    mse <- vapply(fb, function(b) mean(b[["errors"]]^2), numeric(1L))
-    mse_baseline <- vapply(
-      fb,
-      function(b) mean(b[["baseline_errors"]]^2),
-      numeric(1L)
-    )
-    mae <- vapply(fb, function(b) mean(abs(b[["errors"]])), numeric(1L))
-    mae_baseline <- vapply(
-      fb,
-      function(b) mean(abs(b[["baseline_errors"]])),
-      numeric(1L)
-    )
-    mse_row <- row(
-      "mse",
-      "training_mean",
-      mse,
-      mse_baseline,
-      higher_is_better = FALSE
-    )
-    mse_row[["skill"]] <- 1 - mean(mse) / mean(mse_baseline)
-    mae_row <- row(
-      "mae",
-      "training_mean",
-      mae,
-      mae_baseline,
-      higher_is_better = FALSE
-    )
-    mae_row[["skill"]] <- 1 - mean(mae) / mean(mae_baseline)
+  } else if (x@type == "Survival") {
+    concordance <- fold_metric("concordance")
     rows <- list(
-      mse_row,
-      mae_row,
+      loss_row(
+        "integrated_brier_score",
+        "training_kaplan_meier",
+        per_fold("loss"),
+        per_fold("loss_baseline")
+      ),
+      row("concordance", "chance", concordance, rep(0.5, length(concordance)))
+    )
+    folds_better <- rows[[1L]][["resamples_better"]]
+  } else {
+    mean_square <- function(v) mean(v^2)
+    mean_absolute <- function(v) mean(abs(v))
+    rows <- list(
+      loss_row(
+        "mse",
+        "training_mean",
+        per_fold("errors", mean_square),
+        per_fold("baseline_errors", mean_square)
+      ),
+      loss_row(
+        "mae",
+        "training_mean",
+        per_fold("errors", mean_absolute),
+        per_fold("baseline_errors", mean_absolute)
+      ),
       row(
         "rsq",
         "training_mean",
@@ -1694,7 +2032,7 @@ review_baseline_resampled <- function(
         vapply(fb, `[[`, numeric(1L), "rsq_baseline")
       )
     )
-    folds_better <- mse_row[["resamples_better"]]
+    folds_better <- rows[[1L]][["resamples_better"]]
   }
   list(
     table = do.call(rbind, rows),
@@ -1721,6 +2059,47 @@ review_baseline_single <- function(x, fold, b, intervals, level) {
     if (!is.null(finding)) {
       findings[[length(findings) + 1L]] <<- finding
     }
+  }
+  # A metric's interval against its chance level.
+  against_chance <- function(metric, chance, code, label) {
+    interval <- intervals[[metric]]
+    usable <- review_finite(interval) && !is.na(chance)
+    outcome <- if (usable) {
+      review_interval_outcome(interval[2:3], chance)
+    } else {
+      NA_character_
+    }
+    add(
+      review_baseline_row(
+        metric,
+        reference = "chance",
+        method = "interval_vs_reference",
+        model = interval[[1L]],
+        model_interval = interval[2:3],
+        baseline = chance,
+        difference = interval - chance,
+        outcome = outcome
+      ),
+      if (usable) {
+        review_baseline_finding(
+          code,
+          outcome,
+          what = paste0(
+            "Test ",
+            label,
+            " of ",
+            fmt_review_num(interval[[1L]]),
+            " (",
+            fmt_review_interval(interval[2:3], level),
+            ")"
+          ),
+          baseline_text = paste0(
+            "the chance level of ",
+            fmt_review_num(chance)
+          )
+        )
+      }
+    )
   }
   if (x@type == "Classification") {
     # Accuracy: exact McNemar ----
@@ -1769,46 +2148,6 @@ review_baseline_single <- function(x, fold, b, intervals, level) {
     )
 
     # Balanced accuracy and AUC: interval against chance ----
-    against_chance <- function(metric, chance, code, label) {
-      interval <- intervals[[metric]]
-      usable <- review_finite(interval) && !is.na(chance)
-      outcome <- if (usable) {
-        review_interval_outcome(interval[2:3], chance)
-      } else {
-        NA_character_
-      }
-      add(
-        review_baseline_row(
-          metric,
-          reference = "chance",
-          method = "interval_vs_reference",
-          model = interval[[1L]],
-          model_interval = interval[2:3],
-          baseline = chance,
-          difference = interval - chance,
-          outcome = outcome
-        ),
-        if (usable) {
-          review_baseline_finding(
-            code,
-            outcome,
-            what = paste0(
-              "Test ",
-              label,
-              " of ",
-              fmt_review_num(interval[[1L]]),
-              " (",
-              fmt_review_interval(interval[2:3], level),
-              ")"
-            ),
-            baseline_text = paste0(
-              "the chance level of ",
-              fmt_review_num(chance)
-            )
-          )
-        }
-      )
-    }
     against_chance(
       "balanced_accuracy",
       b[["chance"]],
@@ -1837,6 +2176,23 @@ review_baseline_single <- function(x, fold, b, intervals, level) {
         )
       )
     }
+  } else if (x@type == "Survival") {
+    add_loss_row(
+      add,
+      metric = "integrated_brier_score",
+      reference = "training_kaplan_meier",
+      loss = b[["loss"]],
+      loss_baseline = b[["loss_baseline"]],
+      level = level,
+      code = "BASELINE_INTEGRATED_BRIER",
+      label = review_brier_label(list(fold)),
+      baseline_text = paste0(
+        "giving every case the Kaplan-Meier survival curve of the training ",
+        "cases"
+      ),
+      suggestion = review_scale_suggestion(x)
+    )
+    against_chance("concordance", 0.5, "BASELINE_CONCORDANCE", "concordance")
   } else {
     add_loss_row(
       add,
@@ -1886,6 +2242,8 @@ review_baseline_single <- function(x, fold, b, intervals, level) {
 #' @param code Optional Character: Finding code; NULL adds no finding.
 #' @param label Character: Metric label for the message.
 #' @param baseline_text Character: The baseline, for the message.
+#' @param suggestion Optional Character: What to do where the model is not
+#'   better.
 #'
 #' @return NULL, invisibly.
 #'
@@ -1901,7 +2259,8 @@ add_loss_row <- function(
   level,
   code,
   label = NULL,
-  baseline_text = NULL
+  baseline_text = NULL,
+  suggestion = NULL
 ) {
   difference <- review_loss_difference(loss, loss_baseline, level)
   usable <- review_finite(difference)
@@ -1910,7 +2269,7 @@ add_loss_row <- function(
   } else {
     NA_character_
   }
-  skill <- if (mean(loss_baseline) > 0) {
+  skill <- if (isTRUE(mean(loss_baseline) > 0)) {
     1 - mean(loss) / mean(loss_baseline)
   } else {
     NA_real_
@@ -1943,7 +2302,8 @@ add_loss_row <- function(
           fmt_review_interval(difference[2:3], level),
           ")"
         ),
-        baseline_text = baseline_text
+        baseline_text = baseline_text,
+        suggestion = suggestion
       )
     }
   )

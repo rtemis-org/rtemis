@@ -155,6 +155,7 @@ xgboost_best_iteration <- function(model) {
 #' @param x tabular data: Training set.
 #' @param weights Numeric vector: Case weights.
 #' @param dat_validation Optional tabular data: Validation set for early stopping.
+#' @param weights_validation Optional Numeric vector: Case weights of `dat_validation`.
 #' @param verbosity Integer: If > 0, print messages.
 #'
 #' @author EDG
@@ -165,6 +166,7 @@ method(train_, XGBoostHyperparameters) <- function(
   x,
   weights = NULL,
   dat_validation = NULL,
+  weights_validation = NULL,
   execution_config = setup_FutureExecution(),
   verbosity = 1L
 ) {
@@ -224,6 +226,7 @@ method(train_, XGBoostHyperparameters) <- function(
       coded[["validation"]],
       categorical = coded[["factors"]],
       y = outcome(dat_validation),
+      weights = weights_validation,
       n_threads = n_threads
     )
   }
@@ -471,6 +474,10 @@ method(varimp_super, class_xgb.Booster) <- function(model) {
 #' path-dependent: coalitions are weighted by the training coverage recorded in
 #' the trees, a conditional value function that takes no background.
 #'
+#' The margin of a survival model is the location of log time. Its contributions
+#' are negated, so that they sum to the risk score and a positive one raises the
+#' risk.
+#'
 #' @param model `xgb.Booster` object.
 #' @param newdata tabular data: Cases to explain, already transformed.
 #' @param background Optional tabular data: Unused by the path-dependent
@@ -478,7 +485,7 @@ method(varimp_super, class_xgb.Booster) <- function(model) {
 #' @param estimator Character: Resolved estimator.
 #' @param perturbation Character: Resolved value function.
 #' @param scale Character: Scale the contributions are additive on.
-#' @param type Character: "Regression" or "Classification".
+#' @param type Character: One of `SUPERVISED_TYPES`.
 #' @param verbosity Integer: Verbosity level.
 #'
 #' @return List with `phi`, `baseline`, `predicted` and `exact`.
@@ -499,6 +506,10 @@ method(explain_super, class_xgb.Booster) <- function(
   check_shap_tree(estimator, perturbation, "XGBoost")
   contrib <- xgboost_predict(model, newdata, type = "contrib")
   margin <- xgboost_predict(model, newdata, type = "raw")
+  if (identical(type, "Survival")) {
+    contrib <- -contrib
+    margin <- -margin
+  }
   n_cases <- NROW(newdata)
   # Cases by columns for one output; cases by classes by columns for several.
   # The last column is the baseline.

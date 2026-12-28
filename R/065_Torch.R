@@ -919,6 +919,10 @@ torch_fit <- function(
     }
     value
   }
+  # Read before the batch moves to the device.
+  batch_weight <- function(batch) {
+    as.numeric(batch[[n_inputs + 2L]][["sum"]]()[["item"]]())
+  }
   best_loss <- Inf
   best_epoch <- 0L
   best_state <- NULL
@@ -932,34 +936,45 @@ torch_fit <- function(
   for (epoch in seq_len(max_epochs)) {
     module[["train"]]()
     running <- 0
+    n_fitted <- 0L
     torch_batch_iterator(train_loader, function(batch) {
-      opt[["zero_grad"]]()
-      value <- epoch_loss(batch, train = TRUE)
-      value[["backward"]]()
-      if (!is.null(max_grad_norm)) {
-        torch::nn_utils_clip_grad_norm_(module[["parameters"]], max_grad_norm)
+      # The weighted mean of a batch whose weights are all 0 is NaN, which
+      # would reach every parameter through the gradient.
+      if (batch_weight(batch) > 0) {
+        opt[["zero_grad"]]()
+        value <- epoch_loss(batch, train = TRUE)
+        value[["backward"]]()
+        if (!is.null(max_grad_norm)) {
+          torch::nn_utils_clip_grad_norm_(module[["parameters"]], max_grad_norm)
+        }
+        opt[["step"]]()
+        running <<- running + as.numeric(value[["item"]]())
+        n_fitted <<- n_fitted + 1L
       }
-      opt[["step"]]()
       if (sched[["per_batch"]]) {
         sched[["scheduler"]][["step"]]()
       }
-      running <<- running + as.numeric(value[["item"]]())
     })
-    loss_training <- running / steps_per_epoch
+    loss_training <- running / n_fitted
     epochs_trained <- epoch
     loss_validation <- NA_real_
     if (validate) {
       module[["eval"]]()
+      # The weighted mean over all cases: each batch counts by its weight, so
+      # the loss does not depend on how the cases fall into batches.
       running_validation <- 0
-      n_batches <- 0L
+      weight_validation <- 0
       torch::with_no_grad({
         torch_batch_iterator(validation_loader, function(batch) {
-          running_validation <<- running_validation +
-            as.numeric(epoch_loss(batch, train = FALSE)[["item"]]())
-          n_batches <<- n_batches + 1L
+          weight <- batch_weight(batch)
+          if (weight > 0) {
+            running_validation <<- running_validation +
+              weight * as.numeric(epoch_loss(batch, train = FALSE)[["item"]]())
+            weight_validation <<- weight_validation + weight
+          }
         })
       })
-      loss_validation <- running_validation / n_batches
+      loss_validation <- running_validation / weight_validation
     }
     history <- rbind(
       history,

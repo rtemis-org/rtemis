@@ -44,8 +44,8 @@ outcome column, or for a survival outcome the output of
 \item{features}{Optional Character vector: Names of the predictor columns;
 \code{NULL} for every column except the outcome.}
 
-\item{weights}{Optional Character: Column name in training data to use as observation weights.
-If NULL, no weights are used.}
+\item{weights}{Optional Character: Name of the column of case weights, which the training data
+and the validation data must have. The test data need no such column. If NULL, no weights are used.}
 
 \item{positive_class}{Character or NULL: For binary classification, the
 outcome level to treat as positive. NULL keeps the existing factor level order.}

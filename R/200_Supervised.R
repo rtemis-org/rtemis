@@ -356,8 +356,12 @@ method(print, VariableImportance) <- function(x, output_type = NULL, ...) {
 # of `Supervised` and `SupervisedRes`, which the type selects by position.
 SUPERVISED_TYPES <- c("Regression", "Classification", "Survival")
 
-# Tasks that `review()` and `writeup()` describe.
-REVIEWED_TYPES <- c("Regression", "Classification")
+
+# %% task_phrase ----
+# A task as it reads in a sentence: "was used for survival analysis".
+task_phrase <- function(type) {
+  if (type == "Survival") "survival analysis" else tolower(type)
+}
 
 
 # %% Supervised ----
@@ -535,6 +539,11 @@ Supervised <- schema_class(
       DataFingerprint,
       nullable = TRUE,
       description = "Fingerprint of the training data."
+    ),
+    # Named by `Provenance` property. Assigned by `train()` after construction.
+    input_fingerprints = prop_runtime(
+      "Fingerprints of the validation data, the test data, and the case weights; their portable form is the provenance of the run record.",
+      cls = class_list
     ),
     # R-specific by construction, and what a consumer outside R would want
     # from it -- versions, platform -- is what `Provenance` publishes.
@@ -1505,7 +1514,7 @@ desc_survival_metrics <- function(training, test = NULL, prefix = "") {
 method(desc, Supervised) <- function(x) {
   type <- x@type
   algorithm <- desc_alg(x@algorithm)
-  out <- paste0(algorithm, " was used for ", tolower(type), ".")
+  out <- paste0(algorithm, " was used for ", task_phrase(type), ".")
 
   # Preprocessing & Decomposition ----
   out <- desc_preprocessing_decomposition(
@@ -1802,8 +1811,7 @@ Classification <- schema_class(
 #' @noRd
 prop_n_calibration <- function() {
   new_property(getter = function(self) {
-    y <- self@calibration_model@y_training
-    if (is.factor(y)) length(y) else length(survival_time(y))
+    length(self@calibration_model@y_training)
   })
 } # /rtemis::prop_n_calibration
 
@@ -2530,6 +2538,11 @@ SupervisedRes <- schema_class(
       DataFingerprint,
       nullable = TRUE,
       description = "Fingerprint of the training data."
+    ),
+    # Named by `Provenance` property. Assigned by `train()` after construction.
+    input_fingerprints = prop_runtime(
+      "Fingerprints of the validation data, the test data, and the case weights; their portable form is the provenance of the run record.",
+      cls = class_list
     ),
     # R-specific by construction, and what a consumer outside R would want
     # from it -- versions, platform -- is what `Provenance` publishes.
@@ -3510,6 +3523,24 @@ CalibratedSurvivalRes <- new_class(
 ) # /rtemis::CalibratedSurvivalRes
 
 
+# %% is_calibrated_model ----
+#' Whether a model was returned by `calibrate()`
+#'
+#' @param x `Supervised` or `SupervisedRes` object.
+#'
+#' @return Logical scalar.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+is_calibrated_model <- function(x) {
+  S7_inherits(x, CalibratedClassification) ||
+    S7_inherits(x, CalibratedClassificationRes) ||
+    S7_inherits(x, CalibratedSurvival) ||
+    S7_inherits(x, CalibratedSurvivalRes)
+} # /rtemis::is_calibrated_model
+
+
 # %% predict.CalibratedSurvivalRes ----
 method(predict, CalibratedSurvivalRes) <- function(
   object,
@@ -3546,8 +3577,7 @@ method(predict, CalibratedSurvivalRes) <- function(
 method(desc, SupervisedRes) <- function(x, metric = NULL) {
   type <- x@type
   algorithm <- desc_alg(x@algorithm)
-  # cat(algorithm, " was used for ", tolower(type), ".\n", sep = "")
-  out <- paste0(algorithm, " was used for ", tolower(type), ".")
+  out <- paste0(algorithm, " was used for ", task_phrase(type), ".")
 
   # Preprocessing & Decomposition ----
   # The configs are shared identically across all outer folds; describe from

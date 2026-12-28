@@ -77,15 +77,11 @@ test_that("one estimator name means one value function", {
 
 # %% Registration ----
 test_that("every registered algorithm has exactly one row, and no others do", {
-  # `explain()` answers for every algorithm that fits a regression or a
-  # classification, so the table holds exactly those. A new algorithm that forgets its row
+  # `explain()` answers for every algorithm. A new algorithm that forgets its row
   # fails here rather than erroring in a user's hands.
-  traits <- .supervised_algorithms()
-  explained <- traits[["name"]][
-    traits[["classification"]] | traits[["regression"]]
-  ]
-  expect_setequal(methods_table[["name"]], explained)
-  expect_identical(nrow(methods_table), length(explained))
+  registered <- .supervised_algorithms()[["name"]]
+  expect_setequal(methods_table[["name"]], registered)
+  expect_identical(nrow(methods_table), length(registered))
 })
 
 
@@ -111,11 +107,11 @@ test_that("the exact tier is the algorithms with additive structure to read", {
   # Linear models and trees: each carries a decomposition the estimator reads
   # rather than samples, for every fit of it.
   expect_true(all(
-    c("GLM", "GLMNET", "NNLS", "LightGBM", "CART") %in% exact
+    c("AFT", "GLM", "GLMNET", "NNLS", "LightGBM", "CART") %in% exact
   ))
   # A network, a kernel machine and a neighborhood method carry none, ever.
   expect_false(any(c("MLP", "RadialSVM", "KNN", "TabNet") %in% exact))
-  # MARS, HAL and GAM carry one for some fits and not others, which is what NA
+  # MARS, HAL, and GAM carry one for some fits and not others, which is what NA
   # says: a term reading two features cannot be split by summing, and MARS and
   # HAL default to a search that allows one; a multiclass GAM has one linear
   # predictor per non-reference class.

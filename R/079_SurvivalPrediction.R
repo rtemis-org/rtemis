@@ -27,7 +27,7 @@ SURVIVAL_PARTS <- list(
     native = "survival",
     extrapolates = FALSE,
     risk_score = "cumulative hazard summed over the training event times",
-    survival = "survival curve averaged over trees"
+    survival = "cumulative hazard averaged over trees"
   ),
   AFT = list(
     native = c("median_time", "survival"),

@@ -631,7 +631,13 @@ test_that("the last solution of a glmnet path predicts as the path at that penal
     cox = survival::Surv(rexp(150, exp(x[, 1])), rbinom(150, 1, 0.7))
   )
   for (family in names(outcomes)) {
-    path <- glmnet::glmnet(x, outcomes[[family]], family = family)
+    path <- do.call(
+      glmnet::glmnet,
+      c(
+        list(x, outcomes[[family]], family = family),
+        if (family == "cox") list(cox.ties = "efron")
+      )
+    )
     smallest <- min(path[["lambda"]])
     last <- last_glmnet_solution(path)
     expect_identical(last[["lambda"]], smallest)
@@ -683,7 +689,12 @@ test_that("a GLMNET fit that does not converge along the path raises an error", 
   x <- matrix(rnorm(200), 50, 4)
   expect_error(
     glmnet_at_lambda(
-      list(x = x, y = x[, 1] + rnorm(50), family = "gaussian", maxit = 1),
+      list(
+        x = x,
+        y = x[, 1] + rnorm(50),
+        family = "gaussian",
+        control = list(maxit = 1)
+      ),
       lambda = 1e-6
     ),
     "did not converge at `lambda`",

@@ -95,6 +95,7 @@ method(validate_hyperparameters, KNNHyperparameters) <- function(
 #' @param x tabular data: Training set.
 #' @param weights Numeric vector: Case weights. Not supported by `kknn`.
 #' @param dat_validation Optional tabular data: Not used for KNN.
+#' @param weights_validation Optional Numeric vector: Not used.
 #' @param execution_config `ExecutionConfig` object: Not used for KNN.
 #' @param verbosity Integer: If > 0, print messages.
 #'
@@ -109,6 +110,7 @@ method(train_, KNNHyperparameters) <- function(
   x,
   weights = NULL,
   dat_validation = NULL,
+  weights_validation = NULL,
   execution_config = setup_FutureExecution(),
   verbosity = 1L
 ) {

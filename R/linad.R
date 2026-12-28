@@ -1940,6 +1940,8 @@ linad_steps <- function(state, node, f, goes_left, left, right) {
 #' @param case_weights Numeric vector: Case weights, rescaled to average 1.
 #' @param type Character: "Regression" or "Classification".
 #' @param settings List: Hyperparameter values, as named in `setup_LINAD`.
+#' @param validation Optional List: The cases `patience` watches: features `x`,
+#'   their design matrix `xm`, outcome `y`, and case weights `weights`.
 #' @param verbosity Integer: Verbosity level.
 #'
 #' @return List with `frame`, `coefficients`, `steps`, `n_leaves` and
@@ -2103,8 +2105,9 @@ linad_fit <- function(
     )
     validation_leaf <- rep(1L, nrow(validation_xm))
     validation_f <- drop(validation_xm %*% root_coef)
-    validation_loss <- mean(
-      linad_loss(validation[["y"]], validation_f, type)
+    validation_loss <- stats::weighted.mean(
+      linad_loss(validation[["y"]], validation_f, type),
+      validation[["weights"]]
     )
     best_loss <- validation_loss
     since_best <- 0L
@@ -2188,8 +2191,9 @@ linad_fit <- function(
             }
           }
         }
-        validation_loss <- mean(
-          linad_loss(validation[["y"]], validation_f, type)
+        validation_loss <- stats::weighted.mean(
+          linad_loss(validation[["y"]], validation_f, type),
+          validation[["weights"]]
         )
         if (validation_loss < best_loss) {
           best_loss <- validation_loss
@@ -2621,22 +2625,26 @@ linad_raw_prediction <- function(model, x, xm, n_leaves = NULL) {
 #' @param x data.frame: Features, unencoded.
 #' @param xm Numeric matrix: Features, encoded.
 #' @param y Numeric vector: Outcome, on the training scale.
+#' @param weights Numeric vector: Case weights.
 #' @param type Character: "Regression" or "Classification".
 #'
-#' @return Numeric vector, one mean loss per size.
+#' @return Numeric vector, one weighted mean loss per size.
 #'
 #' @author EDG
 #' @keywords internal
 #' @noRd
-linad_size_curve <- function(model, x, xm, y, type) {
+linad_size_curve <- function(model, x, xm, y, weights, type) {
   vapply(
     seq_along(model@steps),
     function(k) {
-      mean(linad_loss(
-        y,
-        linad_raw_prediction(model, x, xm, n_leaves = k),
-        type
-      ))
+      stats::weighted.mean(
+        linad_loss(
+          y,
+          linad_raw_prediction(model, x, xm, n_leaves = k),
+          type
+        ),
+        weights
+      )
     },
     numeric(1L)
   )
@@ -2656,6 +2664,7 @@ linad_size_curve <- function(model, x, xm, y, type) {
 #' @param x data.frame: Validation features, unencoded.
 #' @param xm Numeric matrix: Validation features, encoded.
 #' @param y Numeric vector: Validation outcome, on the training scale.
+#' @param weights Numeric vector: Validation case weights.
 #' @param type Character: "Regression" or "Classification".
 #' @param smooth Logical: Smooth the curve before taking the argmin.
 #'
@@ -2664,9 +2673,17 @@ linad_size_curve <- function(model, x, xm, y, type) {
 #' @author EDG
 #' @keywords internal
 #' @noRd
-linad_select_leaves <- function(model, x, xm, y, type, smooth = FALSE) {
+linad_select_leaves <- function(
+  model,
+  x,
+  xm,
+  y,
+  weights,
+  type,
+  smooth = FALSE
+) {
   sizes <- seq_along(model@steps)
-  curve <- linad_size_curve(model, x, xm, y, type)
+  curve <- linad_size_curve(model, x, xm, y, weights, type)
   scored <- curve
   if (smooth && length(sizes) >= 4L) {
     smoothed <- tryCatch(

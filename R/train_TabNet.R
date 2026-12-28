@@ -7,12 +7,14 @@
 #'
 #' Train a TabNet model using `TabNet`.
 #'
-#' TabNet does not work in the presence of missing values.
+#' TabNet does not work in the presence of missing values and takes no case weights.
 #'
 #' @param hyperparameters `TabNetHyperparameters` object: make using [setup_TabNet].
 #' @param x tabular data: Training set.
-#' @param weights Numeric vector: Case weights.
-#' @param dat_validation tabular data: Validation set for early stopping.
+#' @param weights NULL: tabnet takes no case weights, and any other value is refused.
+#' @param dat_validation Optional tabular data: Not used -- tabnet stops early on
+#'   the `valid_split` part of the training set.
+#' @param weights_validation Optional Numeric vector: Not used.
 #' @param verbosity Integer: Verbosity level.
 #'
 #' @return Object of class `TabNet`.
@@ -25,9 +27,19 @@ method(train_, TabNetHyperparameters) <- function(
   x,
   weights = NULL,
   dat_validation = NULL,
+  weights_validation = NULL,
   execution_config = setup_FutureExecution(),
   verbosity = 1L
 ) {
+  # Checks ----
+  # `tabnet_fit()` accepts `weights` and does not use them.
+  if (!is.null(weights)) {
+    rtemis.core::abort(
+      "Case weights are not supported by tabnet. Set `ifw = FALSE` in the hyperparameters and do not pass `weights`.",
+      class = "rtemis_unsupported_error"
+    )
+  }
+
   # Dependencies ----
   check_dependencies("torch", "tabnet")
 
@@ -73,8 +85,7 @@ method(train_, TabNetHyperparameters) <- function(
   model <- tabnet::tabnet_fit(
     x = x,
     y = y,
-    config = config,
-    weights = weights
+    config = config
   )
   check_inherits(model, "tabnet_fit")
   # tabnet resolves unset widths into the fitted network's configuration.

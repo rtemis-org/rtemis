@@ -208,6 +208,13 @@ SurvivalOutcome <- schema_class(
 ) # /rtemis::SurvivalOutcome
 
 
+# %% length.SurvivalOutcome ----
+# Number of cases, as for the `survival_outcome` vector.
+method(length, SurvivalOutcome) <- function(x) {
+  length(x@time)
+}
+
+
 # %% as_SurvivalOutcome ----
 #' Convert a survival column to its stored form
 #'

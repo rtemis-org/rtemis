@@ -133,6 +133,8 @@ method(repr, Implementation) <- function(x, output_type = NULL, ...) {
 #'   What ended an aborted run; `NULL` for a run that completed or failed.
 #' @field data_training,data_validation,data_test Optional `DataFingerprint`: Identity of
 #'   each dataset used.
+#' @field weights_training,weights_validation Optional `DataFingerprint`: Identity of the case
+#'   weights of the training and the validation dataset; `NULL` for a run without case weights.
 #'
 #' @author EDG
 #' @noRd
@@ -192,6 +194,16 @@ Provenance <- schema_class(
       DataFingerprint,
       nullable = TRUE,
       description = "Identity of the test dataset."
+    ),
+    weights_training = prop_object(
+      DataFingerprint,
+      nullable = TRUE,
+      description = "Identity of the case weights of the training dataset. Unset for a run without case weights."
+    ),
+    weights_validation = prop_object(
+      DataFingerprint,
+      nullable = TRUE,
+      description = "Identity of the case weights of the validation dataset."
     )
   ),
   rules = list(
@@ -207,7 +219,7 @@ Provenance <- schema_class(
     role = "document",
     slug = "provenance",
     title = "rtemis Provenance",
-    description = "What produced a run record: package and language versions, platform, timing, how the run ended, and a fingerprint of each dataset used. Referenced by every `<family>/v1/record.json`.",
+    description = "What produced a run record: package and language versions, platform, timing, how the run ended, and a fingerprint of each dataset and each vector of case weights used. Referenced by every `<family>/v1/record.json`.",
     order = 1L,
     kind = "report",
     scope = "shared"

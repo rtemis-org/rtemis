@@ -75,6 +75,8 @@
 #' @param x tabular data: Training set.
 #' @param weights Numeric vector: Case weights.
 #' @param dat_validation tabular data: Validation set.
+#' @param weights_validation Optional Numeric vector: Not used -- the boosting stage
+#' trains a set number of rounds.
 #' @param verbosity Integer: If > 0, print messages.
 #'
 #' @author EDG
@@ -85,6 +87,7 @@ method(train_, LightRuleFitHyperparameters) <- function(
   x,
   weights = NULL,
   dat_validation = NULL,
+  weights_validation = NULL,
   execution_config = setup_FutureExecution(),
   verbosity = 1L
 ) {
@@ -115,21 +118,10 @@ method(train_, LightRuleFitHyperparameters) <- function(
   # computed by `train()`; `ifw_lightgbm` and `ifw_glmnet` weight one step
   # each. Each step receives its case weights explicitly and trains with its
   # own `ifw` off.
-  if (
-    type == "Classification" &&
-      !is.null(weights) &&
-      (hyperparameters[["ifw_lightgbm"]] || hyperparameters[["ifw_glmnet"]])
-  ) {
-    rtemis.core::abort(
-      "Custom weights are defined, but ifw_lightgbm or ifw_glmnet is set to ",
-      "TRUE. Remove the weights, or set both to FALSE.",
-      class = c("rtemis_value_error", "rtemis_input_error")
-    )
-  }
   lightgbm_weights <- if (
     type == "Classification" && hyperparameters[["ifw_lightgbm"]]
   ) {
-    ifw(x[[ncol(x)]], verbosity = verbosity)
+    ifw_case_weights(x[[ncol(x)]], verbosity = verbosity)[["weights"]]
   } else {
     weights
   }
@@ -180,7 +172,7 @@ method(train_, LightRuleFitHyperparameters) <- function(
   glmnet_weights <- if (
     type == "Classification" && hyperparameters[["ifw_glmnet"]]
   ) {
-    ifw(x[[ncol(x)]], verbosity = verbosity)
+    ifw_case_weights(x[[ncol(x)]], verbosity = verbosity)[["weights"]]
   } else {
     weights
   }

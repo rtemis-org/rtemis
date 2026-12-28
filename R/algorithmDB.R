@@ -349,17 +349,17 @@ supervised_multiclass <- c(
 # are each locked to one value function -- LinearSHAP is interventional-only,
 # LightGBM's TreeSHAP conditional-only -- so a mixed library has none in common.
 #
-# Only eight algorithms are unconditionally exact: exactness is usually a
+# A minority of the algorithms is unconditionally exact: exactness is usually a
 # property of the fitted model, and this column says which.
 #
-# One row for each algorithm that fits a regression or a classification: a
-# survival prediction has no single output to attribute, and `explain()` refuses
-# it.
+# One row for each registered algorithm. A row holds for every task of its
+# algorithm, survival included.
 #
 # Built column-wise so `exact` is `logical`, for the reason `decom_algorithms`
 # gives.
 explanation_algorithms <- data.frame(
   name = c(
+    "AFT",
     "BART",
     "CART",
     "ConditionalSuperLearner",
@@ -391,6 +391,7 @@ explanation_algorithms <- data.frame(
     "XGBoost"
   ),
   estimator = c(
+    "LinearSHAP",
     "KernelSHAP",
     "TreeSHAP",
     "ExpertSHAP",
@@ -422,6 +423,7 @@ explanation_algorithms <- data.frame(
     "TreeSHAP"
   ),
   exact = c(
+    TRUE,
     FALSE,
     TRUE,
     NA,
@@ -453,6 +455,7 @@ explanation_algorithms <- data.frame(
     TRUE
   ),
   rationale = c(
+    "The location of log time is linear in the features, so negated coefficients give phi_j = -beta_j * (x_j - E[x_j]) in closed form, on the risk score.",
     "No additive structure to read; the posterior gives a better uncertainty story than SHAP does.",
     "TreeSHAP over a single tree is a short traversal and is exact.",
     "An oracle routes each case to one expert, which predicts it alone -- so the expert explains it, exactly, with its own estimator.",

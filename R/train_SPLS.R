@@ -85,6 +85,7 @@ spls_scores <- function(model, newx) {
 #' @param x tabular data: Training set.
 #' @param weights Numeric vector: Case weights. Not supported by `spls`.
 #' @param dat_validation Optional tabular data: Not used for SPLS.
+#' @param weights_validation Optional Numeric vector: Not used.
 #' @param verbosity Integer: If > 0, print messages.
 #'
 #' @return Object of class `spls` (Regression) or `splsda` (Classification).
@@ -97,6 +98,7 @@ method(train_, SPLSHyperparameters) <- function(
   x,
   weights = NULL,
   dat_validation = NULL,
+  weights_validation = NULL,
   execution_config = setup_FutureExecution(),
   verbosity = 1L
 ) {

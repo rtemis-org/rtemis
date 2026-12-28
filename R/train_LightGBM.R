@@ -12,6 +12,7 @@
 #' @param x tabular data: Training set.
 #' @param weights Numeric vector: Case weights.
 #' @param dat_validation Optional tabular data: Validation set for early stopping.
+#' @param weights_validation Optional Numeric vector: Case weights of `dat_validation`.
 #' @param verbosity Integer: If > 0, print messages.
 #'
 #' @author EDG
@@ -22,6 +23,7 @@ method(train_, LightGBMHyperparameters) <- function(
   x,
   weights = NULL,
   dat_validation = NULL,
+  weights_validation = NULL,
   execution_config = setup_FutureExecution(),
   verbosity = 1L
 ) {
@@ -79,6 +81,7 @@ method(train_, LightGBMHyperparameters) <- function(
     dat_validation = dat_validation,
     type = type,
     weights = weights,
+    weights_validation = weights_validation,
     verbosity = verbosity
   )
   x <- lgb_data[["train_data"]]

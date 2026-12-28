@@ -125,6 +125,10 @@ TabNetHyperparameters object.
 \description{
 Setup hyperparameters for TabNet training.
 }
+\details{
+\code{tabnet} takes no case weights, so \code{ifw} cannot be honored: enabling it, or
+passing \code{weights} to \link{train}, makes training abort.
+}
 \examples{
 tabnet_hyperparams <- setup_TabNet(epochs = 100L, learn_rate = 0.01)
 tabnet_hyperparams

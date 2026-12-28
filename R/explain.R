@@ -808,14 +808,76 @@ method(explain, Supervised) <- function(
   verbosity = 1L,
   ...
 ) {
-  check_task_supported(x@type, "explain")
+  msg_uncalibrated_explanation(x, verbosity)
+  explain_supervised_(
+    x,
+    newdata,
+    background = background,
+    config = config,
+    verbosity = verbosity
+  )
+} # /rtemis::explain.Supervised
+
+
+# %% msg_uncalibrated_explanation ----
+#' State that the explanation of a calibrated model precedes calibration
+#'
+#' @param x `Supervised` or `SupervisedRes` object.
+#' @param verbosity Integer: Verbosity level.
+#'
+#' @return NULL, invisibly.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+msg_uncalibrated_explanation <- function(x, verbosity) {
+  if (is_calibrated_model(x)) {
+    msg(
+      "Explaining the prediction before calibration.",
+      verbosity = verbosity
+    )
+  }
+  invisible(NULL)
+} # /rtemis::msg_uncalibrated_explanation
+
+
+# %% explain_supervised_ ----
+#' Explain one fitted model
+#'
+#' Shared by `explain()` on a `Supervised` and on a `SupervisedRes`, which
+#' explains each of its models.
+#'
+#' @param x `Supervised` object.
+#' @param newdata,background,config,verbosity As for `explain()`.
+#' @param outputs Optional Function of a `Supervised` object and its transformed
+#' features that returns a matrix as `supervised_outputs()` does: The quantity to
+#' explain, with the kernel estimator. NULL explains the model's own output with
+#' the estimator `config` resolves to.
+#'
+#' @return `SHAP` object.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+explain_supervised_ <- function(
+  x,
+  newdata,
+  background = NULL,
+  config = NULL,
+  verbosity = 1L,
+  outputs = NULL
+) {
   check_inherits(newdata, "data.frame")
   if (is.null(config)) {
     config <- setup_SHAP()
   }
   check_is_S7(config, ExplanationConfig)
 
-  estimator <- resolve_shap_estimator(config@estimator, x@algorithm)
+  estimator <- if (is.null(outputs)) {
+    resolve_shap_estimator(config@estimator, x@algorithm)
+  } else {
+    "KernelSHAP"
+  }
   perturbation <- if (is.null(config@perturbation)) {
     SHAP_ESTIMATOR_PERTURBATION[[estimator]]
   } else {
@@ -856,6 +918,7 @@ method(explain, Supervised) <- function(
       background = bg,
       perturbation = perturbation,
       config = config,
+      outputs = outputs %||% supervised_outputs,
       verbosity = verbosity
     )
   } else {
@@ -959,11 +1022,11 @@ method(explain, Supervised) <- function(
     estimator = estimator,
     exact = computed[["exact"]]
   )
-} # /rtemis::explain.Supervised
+} # /rtemis::explain_supervised_
 
 
 # %% name_shap_outputs ----
-#' Label an `explain_super()` result by class
+#' Label an `explain_super()` result by output
 #'
 #' A backend returns one block of contributions per output and does not know
 #' what the outputs are called; the model does. Named by the same rule
@@ -985,6 +1048,9 @@ name_shap_outputs <- function(computed, x) {
     # The outcome's own name is not stored on a fitted model, so the entry is
     # named for what it is.
     "outcome"
+  } else if (identical(x@type, "Survival")) {
+    # The part of the `SurvivalPrediction` the contributions sum to.
+    "risk_score"
   } else {
     levels <- levels(x@y_training)
     if (n_outputs == length(levels)) {
@@ -1036,6 +1102,14 @@ name_shap_outputs <- function(computed, x) {
 #' probability `predict(type = "avg")` returns; the two differ by the link, as
 #' they do for a single model.
 #'
+#' For a survival model, `predict(type = "avg")` returns the negative mean
+#' event-free time of the averaged curve as the risk score, since the risk scores
+#' of most algorithms are relative to the cases of their own fit. It is linear in
+#' the curves, and therefore the mean of the resamples' own negative event-free times. Each of
+#' these is explained with the kernel estimator, and their average decomposes the
+#' averaged risk score. One model is not averaged: its own risk score is
+#' explained, as `predict()` returns it.
+#'
 #' @param x `SupervisedRes` object.
 #' @param newdata tabular data: Cases to explain.
 #' @param background Optional tabular data: Reference cases, shared by every
@@ -1059,21 +1133,40 @@ method(explain, SupervisedRes) <- function(
   type = c("avg", "all"),
   ...
 ) {
-  check_task_supported(x@type, "explain")
   type <- match_arg(type, c("avg", "all"))
+  if (is.null(config)) {
+    config <- setup_SHAP()
+  }
+  check_is_S7(config, ExplanationConfig)
+  averages_curves <- identical(x@type, "Survival") &&
+    identical(type, "avg") &&
+    length(x@models) > 1L
+  if (averages_curves && identical(config@estimator, "exact")) {
+    rtemis.core::abort(
+      "`estimator` must be \"auto\" or \"kernel\" for the average over the ",
+      "resamples of a survival model, not \"exact\": the risk score of an ",
+      "averaged survival curve has no exact estimator.\n",
+      "Use `type = \"all\"` for the exact explanation of each resample.",
+      class = c("rtemis_unsupported_error", "rtemis_input_error")
+    )
+  }
+  msg_uncalibrated_explanation(x, verbosity)
   msg(
     "Explaining ",
     length(x@models),
-    " resamples...",
+    " resamples",
+    if (averages_curves) " with KernelSHAP",
+    "...",
     verbosity = verbosity
   )
   explanations <- lapply(x@models, function(model) {
-    explain(
+    explain_supervised_(
       model,
       newdata = newdata,
       background = background,
       config = config,
-      verbosity = 0L
+      verbosity = 0L,
+      outputs = if (averages_curves) event_free_outputs
     )
   })
   if (identical(type, "all")) {
@@ -1175,7 +1268,7 @@ average_shap <- function(explanations) {
 #' which is why the resolved one is recorded on every result.
 #'
 #' @param requested Optional Character: `SHAPConfig@scale`.
-#' @param type Character: "Regression" or "Classification".
+#' @param type Character: One of `SUPERVISED_TYPES`.
 #' @param estimator Character: Resolved estimator.
 #'
 #' @return Character: One of `SHAP_SCALES`.
@@ -1191,6 +1284,18 @@ resolve_shap_scale <- function(requested, type, estimator) {
       rtemis.core::abort(
         "`scale = \"probability\"` does not apply to a Regression model: ",
         "its contributions are on the outcome's own scale.",
+        class = c("rtemis_value_error", "rtemis_input_error")
+      )
+    }
+    return("margin")
+  }
+  # The margin of a survival model is its risk score, whichever estimator ran.
+  if (identical(type, "Survival")) {
+    if (identical(requested, "probability")) {
+      rtemis.core::abort(
+        "`scale` must be \"margin\" for a survival model, not ",
+        "\"probability\": its contributions are on the scale of its risk ",
+        "score.\nLeave `scale` NULL.",
         class = c("rtemis_value_error", "rtemis_input_error")
       )
     }
@@ -1227,10 +1332,11 @@ resolve_shap_scale <- function(requested, type, estimator) {
 # %% supervised_outputs ----
 #' The model's outputs on the scale the contributions decompose
 #'
-#' One column per output: the fitted value for a regression, the positive
-#' class's probability for a binary outcome, and one column per class for a
-#' multiclass one -- the shape `prob_matrix()` already normalizes predictions to,
-#' so a `SHAP`'s blocks and a predicted probability matrix's columns agree.
+#' One column per output: the fitted value for a regression, the risk score for a
+#' survival model, the positive class's probability for a binary outcome, and one
+#' column per class for a multiclass one -- the shape `prob_matrix()` already
+#' normalizes predictions to, so a `SHAP`'s blocks and a predicted probability
+#' matrix's columns agree.
 #'
 #' Predicts from *already transformed* features, because the kernel estimator
 #' perturbs them: re-running the preprocessing pipeline on a perturbed row would
@@ -1245,6 +1351,9 @@ resolve_shap_scale <- function(requested, type, estimator) {
 #' @keywords internal
 #' @noRd
 supervised_outputs <- function(object, features) {
+  if (identical(object@type, "Survival")) {
+    return(survival_risk(object@model, features))
+  }
   predicted <- predict_super(
     model = object@model,
     newdata = as.data.frame(features),
@@ -1260,6 +1369,51 @@ supervised_outputs <- function(object, features) {
   }
   matrix(as.numeric(predicted), ncol = 1L)
 } # /rtemis::supervised_outputs
+
+
+# %% survival_risk ----
+#' Risk scores of a fitted survival backend
+#'
+#' The same at every time of the prediction, so one time is requested.
+#'
+#' @param model Fitted model of the algorithm's backend.
+#' @param features tabular data: Features, already transformed.
+#'
+#' @return Numeric matrix, one row per case and one column.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+survival_risk <- function(model, features) {
+  predicted <- predict_survival(model, as.data.frame(features), times = 1)
+  matrix(predicted@risk_score, ncol = 1L)
+} # /rtemis::survival_risk
+
+
+# %% event_free_outputs ----
+#' Risk score of a survival model on the scale resamples share
+#'
+#' The negative mean event-free time up to the last time of the run, whose mean
+#' over resamples is the risk score that `average_survival_predictions()`
+#' reports.
+#'
+#' @param object `Survival` object.
+#' @param features tabular data: Features, already transformed.
+#'
+#' @return Numeric matrix, one row per case and one column.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+event_free_outputs <- function(object, features) {
+  times <- object@predicted_training@times
+  predicted <- predict_survival(
+    object@model,
+    as.data.frame(features),
+    times = times
+  )
+  matrix(-event_free_time(predicted@survival, times), ncol = 1L)
+} # /rtemis::event_free_outputs
 
 
 # %% kernel_shap ----
@@ -1285,6 +1439,8 @@ supervised_outputs <- function(object, features) {
 #' @param background tabular data: Reference cases, already transformed.
 #' @param perturbation Character: Resolved value function.
 #' @param config `SHAPConfig` object.
+#' @param outputs Function of `object` and features: The quantity to explain, one
+#' column per output.
 #' @param verbosity Integer: Verbosity level.
 #'
 #' @return List with `phi`, `baseline`, `predicted` and `exact`.
@@ -1298,14 +1454,15 @@ kernel_shap <- function(
   background,
   perturbation,
   config,
+  outputs = supervised_outputs,
   verbosity = 1L
 ) {
   shap_require_background(background, "KernelSHAP")
   features <- as.data.frame(features)
   background <- as.data.frame(background)
   if (ncol(features) == 1L) {
-    predicted <- supervised_outputs(object, features)
-    baseline <- unname(colMeans(supervised_outputs(object, background)))
+    predicted <- outputs(object, features)
+    baseline <- unname(colMeans(outputs(object, background)))
     return(list(
       phi = lapply(seq_len(ncol(predicted)), function(k) {
         matrix(
@@ -1332,8 +1489,8 @@ kernel_shap <- function(
     config@approach
   }
 
-  predicted <- supervised_outputs(object, features)
-  background_predicted <- supervised_outputs(object, background)
+  predicted <- outputs(object, features)
+  background_predicted <- outputs(object, background)
   n_outputs <- ncol(predicted)
   phi <- vector("list", n_outputs)
   baseline <- numeric(n_outputs)
@@ -1353,7 +1510,7 @@ kernel_shap <- function(
       seed = config@seed,
       verbose = if (verbosity > 1L) "basic" else NULL,
       predict_model = function(x, newdata) {
-        supervised_outputs(object, newdata)[, k]
+        outputs(object, newdata)[, k]
       }
     )
     values <- estimated[["shapley_values_est"]]
@@ -1403,8 +1560,8 @@ kernel_shap <- function(
 #' @keywords internal
 #' @noRd
 method(get_varimp, SHAP) <- function(x) {
-  # One measure per class, named for it; a regression or binary outcome has
-  # one, whose name is the outcome's or the positive class's.
+  # One measure per output, named for it: a class, "outcome" for a regression, or
+  # "risk_score" for a survival model.
   measures <- lapply(x@phi, function(contributions) {
     importance_measure(
       x@feature_names,
@@ -1440,7 +1597,7 @@ method(get_varimp, SHAP) <- function(x) {
 #' @param newdata tabular data: The cases `x` explains.
 #' @param case Integer or Character: Which case, by position or row name.
 #' @param class Optional Character: Which class's contributions. NULL takes the
-#' first, which is the only one for a regression or binary outcome.
+#' first, which is the only one for a regression, survival, or binary outcome.
 #'
 #' @return List with `steps` (a data.table of `feature`, `value` and
 #' `contribution`), `baseline`, `predicted`, `case` and `class`.
@@ -1729,18 +1886,21 @@ shap_background <- function(x, background, config, verbosity = 1L) {
     return(NULL)
   }
   check_inherits(background, "data.frame")
-  # An attribution is relative to a background, and two explanations against
-  # different backgrounds are not comparable. The model carries a fingerprint of
-  # what it was trained on, so a background drawn from other data is reported.
-  if (verbosity > 0L && !is.null(x@data_fingerprint)) {
-    if (
-      !identical(data_fingerprint(background)@hash, x@data_fingerprint@hash)
-    ) {
-      msg(
-        "Background differs from the training data; contributions are relative to it.",
-        verbosity = verbosity
-      )
-    }
+  # The model stores the fingerprint of the whole training data, outcome included,
+  # and a background holds predictors only: the number of cases is what the two
+  # have in common.
+  n_training <- if (!is.null(x@data_fingerprint)) x@data_fingerprint@n_rows
+  if (!is.null(n_training) && NROW(background) != n_training) {
+    msg(
+      paste0(
+        "Contributions are relative to a background of ",
+        NROW(background),
+        " cases; the model was trained on ",
+        n_training,
+        "."
+      ),
+      verbosity = verbosity
+    )
   }
   features <- supervised_features(
     x,

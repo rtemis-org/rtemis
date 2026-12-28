@@ -122,17 +122,20 @@ linadforest_tree <- function(
   xlev <- lapply(Filter(is.factor, features), levels)
   xm <- linad_design_matrix(features, xlev)
   oob <- setdiff(seq_len(nrow(x)), bag)
+  # A case with a weight of 0 adds nothing to the out-of-bag loss.
+  n_oob_weighted <- sum(case_weights[oob] > 0)
   # A tree's own out-of-bag cases are its validation set, so `patience` needs
   # no held-out data of its own here -- and the growth it saves multiplies by
   # the tree count.
   validation <- if (
-    !is.null(settings[["patience"]]) && length(oob) >= LINADFOREST_MIN_OOB
+    !is.null(settings[["patience"]]) && n_oob_weighted >= LINADFOREST_MIN_OOB
   ) {
     oob_features <- x[oob, columns, drop = FALSE]
     list(
       x = oob_features,
       xm = linad_design_matrix(oob_features, xlev),
-      y = y[oob]
+      y = y[oob],
+      weights = case_weights[oob]
     )
   }
   fitted <- linad_fit(
@@ -162,11 +165,18 @@ linadforest_tree <- function(
     training_curve = NULL
   )
 
-  tree@training_curve <- linad_size_curve(tree, features, xm, y[bag], type)
+  tree@training_curve <- linad_size_curve(
+    tree,
+    features,
+    xm,
+    y[bag],
+    weights,
+    type
+  )
   if (
     !settings[["force_max_leaves"]] &&
       length(tree@steps) > 1L &&
-      length(oob) >= LINADFOREST_MIN_OOB
+      n_oob_weighted >= LINADFOREST_MIN_OOB
   ) {
     oob_features <- x[oob, columns, drop = FALSE]
     oob_y <- y[oob]
@@ -175,6 +185,7 @@ linadforest_tree <- function(
       oob_features,
       linad_design_matrix(oob_features, xlev),
       oob_y,
+      case_weights[oob],
       type,
       smooth = settings[["smooth_validation_curve"]]
     )

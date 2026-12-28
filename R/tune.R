@@ -27,7 +27,8 @@ get_tuner_fn <- function(type = "GridSearch") {
 #' [setup_SupervisedPreprocessor].
 #' @param decomposition_config Optional `DecompositionConfig` object: created with a
 #' decomposition `setup_*` function.
-#' @param weights Numeric vector: Optional case weights.
+#' @param weights Optional Numeric vector: Case weights, which enter the fits
+#' and the metric that ranks the combinations.
 #' @param verbosity Integer: Verbosity level.
 #' @param seed Optional Integer: Master seed for the grid's RNG substreams.
 #' @param shared_memory Character \{"none", "auto", "always"\}: Shared-memory policy for

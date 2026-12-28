@@ -29,7 +29,7 @@ returned pairs; \code{intercept}, \code{slope}, \code{sigma} (residual standard 
 \code{max_predicted}.
 \item \code{fits}: the line of each sample at 200 points over the range of its observed
 values, with \code{sample}, \code{observed}, \code{fitted}, and \code{lower} and \code{upper}, the
-bounds 1.96 standard errors of the fitted mean from the line.
+bounds of the pointwise 95\% confidence interval of the fitted mean.
 }
 }
 \description{

@@ -26,8 +26,11 @@ MAXIMIZED_METRICS <- c(
 #' Train models using a combination of parameter values for model selection
 #'
 #' @details
-#' `weights` are case weights, resampled with the rows of `x`. `ifw` is a
-#' hyperparameter and reaches the learner through `hyperparameters`.
+#' `weights` are case weights, resampled with the rows of `x`: each cell fits with
+#' those of its training cases, and its metrics count each training and held-out
+#' case by its weight. Every resample counts once in the average over resamples.
+#' `ifw` is a hyperparameter and reaches the learner through `hyperparameters`; no
+#' metric takes the weights it sets, since a search can hold both of its values.
 #' Values a backend determines internally are collected per algorithm, such as
 #' `lambda` for `GLMNET`, `nrounds` for `LightGBM` and `XGBoost`, and the leaf count for
 #' `LINAD`.
@@ -94,7 +97,11 @@ tune_GridSearch <- function(
   # `variant` unset.
   members <- tuning_members(hyperparameters)
   search_type <- tuner_config[["search_type"]]
-  grid_summary <- tuning_grid_summary(hyperparameters, tuner_config)
+  grid_summary <- tuning_grid_summary(
+    hyperparameters,
+    tuner_config,
+    n_cases = NROW(x)
+  )
   n_resamples <- grid_summary[["n_resamples"]]
   param_grid <- tuning_grid(hyperparameters)
   n_combinations_gated <- NROW(param_grid)
@@ -138,6 +145,7 @@ tune_GridSearch <- function(
     config = tuner_config[["resampler_config"]],
     verbosity = verbosity
   )
+  check_resample_weights(weights, res@resamples, held_out = TRUE)
 
   # Grid cells ----
   x_shared <- share_payload(
@@ -265,21 +273,13 @@ tune_GridSearch <- function(
       class = c("rtemis_error", "rtemis_runtime_error")
     )
   }
-  extract_row <- function(r, slot) {
-    m <- r[[slot]]
-    if (type == "Classification") {
-      unlist(m@metrics[["overall"]])
-    } else {
-      unlist(m@metrics)
-    }
-  }
-  tmpl_tr <- names(extract_row(grid_run[[ok_idx[1L]]], "metrics_training"))
-  tmpl_va <- names(extract_row(grid_run[[ok_idx[1L]]], "metrics_validation"))
+  tmpl_tr <- names(grid_run[[ok_idx[1L]]][["metrics_training"]])
+  tmpl_va <- names(grid_run[[ok_idx[1L]]][["metrics_validation"]])
   row_or_na <- function(r, slot, tmpl) {
     if (isTRUE(r[["failed"]]) || is.null(r[[slot]])) {
       stats::setNames(rep(NA_real_, length(tmpl)), tmpl)
     } else {
-      extract_row(r, slot)
+      r[[slot]]
     }
   }
   metrics_training_all <- as.data.table(do.call(
@@ -422,43 +422,16 @@ tune_GridSearch <- function(
   # so that in case of tie, lowest value is chosen -
   # if that makes sense, e.g. n.leaves, etc.
   best_row <- select_fn(tune_results[["metrics_validation"]][[metric]])
-  # A combination whose aggregated metric is NA or NaN cannot be ranked, and when that is
-  # every combination `which.max`/`which.min` select nothing.
+  # A combination whose aggregated metric is NA or NaN cannot be ranked. Where
+  # that is every combination, there is no winner, and an empty selection would
+  # set each tuned hyperparameter to NA, which some algorithms replace with a
+  # default and others refuse with a message that names another cause.
   #
-  # An empty selection does not stay empty: `as.integer()` turns the resulting zero-row
-  # slice into `NA_integer_`, and indexing the grid with that yields a row of NAs. Every
-  # tuned hyperparameter is then set to NA -- not left at the value it came in with. What
-  # happens next is algorithm-dependent and none of it is what the user asked for: an
-  # algorithm that tolerates NA falls back to its own default (LightGBM reverts to
-  # `max_nrounds` with early stopping), and one that does not fails its validator with a
-  # message naming NULL, which does not name the cause.
-  #
-  # A cell failure is one way to get here; a degenerate inner resample is another and does
-  # not require any failure at all. `balanced_accuracy` averages per-class recall, so a
-  # validation fold missing a class scores NaN, and `mean()` carries that NaN to the
-  # combination -- reachable with small multiclass data long before anything errors.
-  #
-  # The condition is a warning: the run returns a model, and the warning reports that the
-  # tuned hyperparameters were set to NA.
+  # A failed cell is one way to get here, and a degenerate resample another:
+  # `balanced_accuracy` averages the sensitivity of each class, so held-out
+  # cases without a class give NaN, which `mean()` carries to the combination.
   if (length(best_row) == 0L) {
-    n_failed <- sum(vapply(
-      grid_run,
-      function(r) isTRUE(r[["failed"]]),
-      logical(1L)
-    ))
-    rtemis.core::warn(
-      "No hyperparameter combination could be scored on ",
-      metric,
-      " across every inner resample (",
-      n_failed,
-      " of ",
-      n_res_x_comb,
-      " grid cells failed), so tuning cannot select a winner: every tuned ",
-      "hyperparameter is left as NA and the algorithm falls back to its own default. ",
-      "Check for degenerate resamples -- a metric undefined on any one of them, such ",
-      "as balanced_accuracy where a fold is missing a class, makes its whole ",
-      "combination unrankable."
-    )
+    abort_unranked_grid(grid_run, metric, n_param_combinations, n_resamples)
   }
   best_param_combo_id <- as.integer(
     tune_results[["metrics_validation"]][best_row, 1]
@@ -474,6 +447,7 @@ tune_GridSearch <- function(
       paste0(
         "Best config to ",
         paste(verb, metric),
+        if (is.null(weights)) "" else ", with case weights",
         if (is.null(best_variant)) "" else paste0(" (", best_variant, ")"),
         ":"
       )
@@ -534,6 +508,7 @@ tune_GridSearch <- function(
       param_grid = param_grid,
       training = metrics_training_by_combo_id,
       validation = metrics_validation_by_combo_id,
+      case_weighted = !is.null(weights),
       # Combinations eligible before a randomized search sampled from them.
       n_combinations = n_combinations_gated,
       # The resampler as it ran, with settings resolved from the data, such
@@ -545,6 +520,83 @@ tune_GridSearch <- function(
     searched_set = if (is.null(members)) NULL else hyperparameters
   )
 } # /rtemis::tune_GridSearch
+
+
+# %% abort_unranked_grid ----
+#' Stop a grid search whose metric is undefined for every combination
+#'
+#' @param grid_run List: Cell results, one per grid cell.
+#' @param metric Character: Tuning metric.
+#' @param n_combinations Integer: Number of combinations.
+#' @param n_resamples Integer: Resamples per combination.
+#'
+#' @return Does not return.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+abort_unranked_grid <- function(
+  grid_run,
+  metric,
+  n_combinations,
+  n_resamples
+) {
+  resample_id <- vapply(
+    grid_run,
+    function(r) as.integer(r[["resample_id"]]),
+    integer(1L)
+  )
+  failed <- vapply(
+    grid_run,
+    function(r) isTRUE(r[["failed"]]),
+    logical(1L)
+  )
+  undefined <- !failed &
+    vapply(
+      grid_run,
+      function(r) is.na(r[["metrics_validation"]][metric] %||% NA_real_),
+      logical(1L)
+    )
+  cause <- c(
+    if (any(undefined)) {
+      ids <- sort(unique(resample_id[undefined]))
+      paste0(
+        "\nIt was undefined on the held-out cases of ",
+        ngettext(length(ids), "resample ", "resamples "),
+        oxfordcomma(ids),
+        " of ",
+        n_resamples,
+        if (metric %in% c("balanced_accuracy", "sensitivity", "f1", "auc")) {
+          ", as where they have no case of a class"
+        },
+        "."
+      )
+    },
+    if (any(failed)) {
+      paste0(
+        "\n",
+        sum(failed),
+        " of ",
+        length(grid_run),
+        " fits failed, the first with: ",
+        grid_run[[which(failed)[[1L]]]][["error"]]
+      )
+    }
+  )
+  rtemis.core::abort(
+    "Tuning must have a value of `",
+    metric,
+    "` for at least one combination of hyperparameters; none of ",
+    n_combinations,
+    " had one across all ",
+    n_resamples,
+    " resamples.",
+    cause,
+    "\nUse fewer resamples, stratify them on the outcome, or choose another ",
+    "`metric` in `setup_GridSearch()`.",
+    class = c("rtemis_error", "rtemis_runtime_error")
+  )
+} # /rtemis::abort_unranked_grid
 
 
 # %% make_grid_cell_runner ----
@@ -625,6 +677,7 @@ make_grid_cell_runner <- function(
     }
     dat_train1 <- x[res1, ]
     weights1 <- weights[res1]
+    weights_validation1 <- weights[-res1]
     dat_valid1 <- x[-res1, ]
     # A row is applied to the member that produced it, not to "the"
     # hyperparameters: two members can hold different values for a
@@ -660,6 +713,7 @@ make_grid_cell_runner <- function(
           decomposition_config = decomposition_config,
           hyperparameters = hyperparams1,
           weights = weights1,
+          weights_validation = weights_validation1,
           verbosity = verbosity - 1L
         ),
         verbosity = verbosity
@@ -694,8 +748,13 @@ make_grid_cell_runner <- function(
     out1 <- list(
       id = index,
       resample_id = res_param_grid[index, "resample_id"],
-      metrics_training = mod1@metrics_training,
-      metrics_validation = mod1@metrics_validation,
+      metrics_training = selection_metrics(mod1, "training", weights1),
+      metrics_validation = selection_metrics(
+        mod1,
+        "validation",
+        weights_validation1,
+        weights_training = weights1
+      ),
       type = mod1@type,
       hyperparameters = hyperparams1,
       failed = FALSE,
@@ -753,6 +812,45 @@ make_grid_cell_runner <- function(
     out1
   }
 } # /rtemis::make_grid_cell_runner
+
+
+# %% selection_metrics ----
+#' Overall metrics of one sample of a tuning fit
+#'
+#' @param mod `Supervised` object: Fit of one grid cell.
+#' @param sample Character \{"training", "validation"\}: Sample to score.
+#' @param weights Optional Numeric: Case weights of the sample.
+#' @param weights_training Optional Numeric: Case weights of the training cases.
+#'
+#' @return Named Numeric: The fit's own metrics without `weights`, and
+#'   `weighted_metrics()` with them.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+selection_metrics <- function(
+  mod,
+  sample,
+  weights,
+  weights_training = weights
+) {
+  if (is.null(weights)) {
+    metrics <- prop(mod, paste0("metrics_", sample))@metrics
+    return(unlist(
+      if (mod@type == "Classification") metrics[["overall"]] else metrics
+    ))
+  }
+  weighted_metrics(
+    true = prop(mod, paste0("y_", sample)),
+    predicted = prop(mod, paste0("predicted_", sample)),
+    weights = weights,
+    predicted_prob = if (mod@type == "Classification") {
+      prop(mod, paste0("predicted_prob_", sample))
+    },
+    true_training = mod@y_training,
+    weights_training = weights_training
+  )
+} # /rtemis::selection_metrics
 
 
 # %% cell_selected_values ----
@@ -940,15 +1038,22 @@ print_tune_finding <- function(param_grid, best_param_combo, pad = 22L) {
 #'
 #' @param hyperparameters Hyperparameters or HyperparametersSet object.
 #' @param tuner_config TunerConfig object.
+#' @param n_cases Optional Integer: Number of training cases, which is the
+#'   number of leave-one-out resamples.
 #'
 #' @return List with `n_members`, `n_combinations_expanded`,
 #' `n_combinations_gated`, `n_param_combinations`, `gated_params`,
-#' `n_resamples` and `n_models`.
+#' `n_resamples` and `n_models`; the last two are NULL for leave-one-out
+#' resampling without `n_cases`.
 #'
 #' @author EDG
 #' @keywords internal
 #' @noRd
-tuning_grid_summary <- function(hyperparameters, tuner_config) {
+tuning_grid_summary <- function(
+  hyperparameters,
+  tuner_config,
+  n_cases = NULL
+) {
   members <- tuning_members(hyperparameters)
   # A set's expansion is the sum of its members'.
   n_combinations_expanded <- if (is.null(members)) {
@@ -972,7 +1077,15 @@ tuning_grid_summary <- function(hyperparameters, tuner_config) {
   } else {
     n_combinations_gated
   }
-  n_resamples <- tuner_config[["resampler_config"]][["n_resamples"]]
+  resampler <- tuner_config[["resampler_config"]]
+  # `resample()` writes the number for these two, which the grid is built
+  # before.
+  n_resamples <- switch(
+    resampler@type,
+    LOOCV = n_cases,
+    Custom = length(resampler@resamples),
+    resampler@n_resamples
+  )
   list(
     n_members = if (is.null(members)) NULL else length(members),
     n_combinations_expanded = n_combinations_expanded,
@@ -982,7 +1095,7 @@ tuning_grid_summary <- function(hyperparameters, tuner_config) {
     # columns holding one are exactly those the grid made conditional.
     gated_params = names(grid)[vapply(grid, anyNA, logical(1L))],
     n_resamples = n_resamples,
-    n_models = n_param_combinations * n_resamples
+    n_models = if (!is.null(n_resamples)) n_param_combinations * n_resamples
   )
 } # /rtemis::tuning_grid_summary
 
@@ -1036,10 +1149,16 @@ tuning_intro <- function(summary, algorithm, tuner_config, verbosity = 1L) {
       " parameter combination x ",
       " parameter combinations x "
     ),
-    fmt(summary[["n_resamples"]], col = col_tuner, bold = TRUE),
-    " resamples: ",
-    fmt(summary[["n_models"]], col = col_tuner, bold = TRUE),
-    " models total",
+    if (is.null(summary[["n_resamples"]])) {
+      "one resample per training case"
+    } else {
+      paste0(
+        fmt(summary[["n_resamples"]], col = col_tuner, bold = TRUE),
+        " resamples: ",
+        fmt(summary[["n_models"]], col = col_tuner, bold = TRUE),
+        " models total"
+      )
+    },
     " (",
     Sys.getenv("R_PLATFORM"),
     ")."

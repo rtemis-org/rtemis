@@ -9,6 +9,7 @@
 #' @param x tabular data: Training set.
 #' @param weights Numeric vector: Case weights.
 #' @param dat_validation data.frame or similar: Validation set (not used for LightCART).
+#' @param weights_validation Optional Numeric vector: Not used.
 #' @param verbosity Integer: If > 0, print messages.
 #'
 #' @author EDG
@@ -19,6 +20,7 @@ method(train_, LightCARTHyperparameters) <- function(
   x,
   weights = NULL,
   dat_validation = NULL,
+  weights_validation = NULL,
   execution_config = setup_FutureExecution(),
   verbosity = 1L
 ) {

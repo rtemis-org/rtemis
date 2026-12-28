@@ -532,40 +532,59 @@ check_supervised <- function(
 # %% check_case_weights ----
 #' Check case weights before anything divides by their mean
 #'
-#' Weighted Grams, Cholesky factorizations and weighted means all assume the
-#' same four things, and every one of them fails silently or unhelpfully when
-#' they do not hold: a length matching the data, finite values, nothing
-#' negative, and a mean above zero.
+#' Weighted Gram matrices, Cholesky factorizations, and weighted means assume
+#' four properties: a length matching the data, finite values, no negative
+#' value, and a mean above zero. Without them, these computations return a
+#' wrong value or an error that does not name the weights.
 #'
 #' Called once from [train] so every algorithm is covered, and again from the
 #' `train_()` methods whose numerics depend on it, since `train_()` is a public
 #' entry point of its own.
 #'
 #' @param weights Optional Numeric vector: Case weights.
-#' @param n Integer: Number of training cases.
+#' @param n Integer: Number of cases.
+#' @param arg Character: Argument the weights came from.
+#' @param cases Character: Name of the cases, for the message.
 #'
 #' @return `weights`, invisibly. Throws if any assumption is violated.
 #'
 #' @author EDG
 #' @keywords internal
 #' @noRd
-check_case_weights <- function(weights, n) {
+check_case_weights <- function(
+  weights,
+  n,
+  arg = "weights",
+  cases = "training"
+) {
   if (is.null(weights)) {
     return(invisible(weights))
   }
   if (!is.numeric(weights)) {
     rtemis.core::abort(
-      "Case weights must be numeric, not ",
+      "`",
+      arg,
+      "` must be a numeric vector, not a ",
       class(weights)[[1L]],
       ".",
+      # The arguments that follow the weights are configs, which a call that
+      # omits an argument name passes here.
+      if (S7_inherits(weights)) {
+        "\nPass each config by name, as in `preprocessor_config = `."
+      },
       class = c("rtemis_type_error", "rtemis_input_error")
     )
   }
   if (length(weights) != n) {
     rtemis.core::abort(
-      "Case weights must have one value per training case: expected length ",
+      "`",
+      arg,
+      "` must have one value per ",
+      cases,
+      " case: ",
       n,
-      ", got ",
+      ngettext(n, " value", " values"),
+      ", not ",
       length(weights),
       ".",
       class = c("rtemis_length_error", "rtemis_input_error")
@@ -573,28 +592,243 @@ check_case_weights <- function(weights, n) {
   }
   if (!all(is.finite(weights))) {
     rtemis.core::abort(
-      "Case weights must all be finite; ",
+      "`",
+      arg,
+      "` must hold finite values; ",
       sum(!is.finite(weights)),
-      " are not.",
+      " of ",
+      n,
+      " were missing or infinite.",
       class = c("rtemis_value_error", "rtemis_input_error")
     )
   }
   if (any(weights < 0)) {
     rtemis.core::abort(
-      "Case weights must be non-negative; ",
+      "`",
+      arg,
+      "` must hold no negative value; ",
       sum(weights < 0),
-      " are negative.",
+      " of ",
+      n,
+      " were negative.",
       class = c("rtemis_value_error", "rtemis_input_error")
     )
   }
-  if (mean(weights) <= 0) {
+  if (all(weights == 0)) {
     rtemis.core::abort(
-      "Case weights must have a positive mean; every weight is zero.",
+      "`",
+      arg,
+      "` must hold a value above 0; every value was 0.",
       class = c("rtemis_value_error", "rtemis_input_error")
     )
   }
   invisible(weights)
 } # /rtemis::check_case_weights
+
+
+# %% selects_on_validation ----
+#' Whether an algorithm chooses its model on the validation set
+#'
+#' MLP keeps the epoch with the lowest validation loss, and LINAD the number of
+#' leaves, or, with `patience`, the size at which growth stops. LightGBM and
+#' XGBoost select `nrounds` within tuning, on the held-out cases of each
+#' resample, and train a final model of a set size.
+#'
+#' @param hyperparameters `Hyperparameters` or `HyperparametersSet` object.
+#'
+#' @return Logical: TRUE where any configuration of the search selects.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+selects_on_validation <- function(hyperparameters) {
+  members <- tuning_members(hyperparameters) %||% list(hyperparameters)
+  any(vapply(
+    members,
+    function(member) {
+      switch(
+        member@algorithm,
+        MLP = TRUE,
+        LINAD = !all(candidate_values(member[["force_max_leaves"]])) ||
+          !is.null(member[["patience"]]),
+        FALSE
+      )
+    },
+    logical(1L)
+  ))
+} # /rtemis::selects_on_validation
+
+
+# %% searched_ifw ----
+#' Inverse frequency weighting hyperparameters a search sets to TRUE
+#'
+#' @param hyperparameters `Hyperparameters` or `HyperparametersSet` object.
+#'
+#' @return Character: Names of the hyperparameters with TRUE among their values
+#'   in any configuration of the search.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+searched_ifw <- function(hyperparameters) {
+  members <- tuning_members(hyperparameters) %||% list(hyperparameters)
+  Filter(
+    function(name) {
+      any(vapply(
+        members,
+        function(member) any(candidate_values(member[[name]]) %in% TRUE),
+        logical(1L)
+      ))
+    },
+    c("ifw", "ifw_lightgbm", "ifw_glmnet")
+  )
+} # /rtemis::searched_ifw
+
+
+# %% check_weights_use ----
+#' Check the case weights of a run against what the run does with them
+#'
+#' A validation set that chooses the model is weighted if the training set is,
+#' so that the choice follows the objective of the fit. Leave-one-out tuning
+#' scores one case per resample, where a weight cancels, and every resample
+#' counts once.
+#'
+#' @param weights Optional Numeric: Training case weights.
+#' @param weights_validation Optional Numeric: Validation case weights.
+#' @param has_validation Logical: Whether the run has a validation set.
+#' @param hyperparameters `Hyperparameters` or `HyperparametersSet` object.
+#' @param tuner_config Optional `TunerConfig` object.
+#' @param type Character: Supervised type.
+#' @param verbosity Integer: Verbosity level.
+#'
+#' @return NULL, invisibly.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+check_weights_use <- function(
+  weights,
+  weights_validation,
+  has_validation,
+  hyperparameters,
+  tuner_config,
+  type,
+  verbosity = 1L
+) {
+  if (is.null(weights) && is.null(weights_validation)) {
+    return(invisible(NULL))
+  }
+  if (!is.null(weights_validation) && !has_validation) {
+    rtemis.core::abort(
+      "`weights_validation` must come with `dat_validation`, the cases it ",
+      "weights.\nPass `dat_validation`, or remove `weights_validation`.",
+      class = c("rtemis_null_input", "rtemis_input_error")
+    )
+  }
+  if (type == "Classification") {
+    ifw_names <- searched_ifw(hyperparameters)
+    if (length(ifw_names) > 0L) {
+      rtemis.core::abort(
+        "Case weights and `",
+        ifw_names[[1L]],
+        " = TRUE` must not be combined: inverse frequency weighting sets the ",
+        "case weights.\nRemove the weights, or set `",
+        ifw_names[[1L]],
+        " = FALSE`.",
+        class = c("rtemis_value_error", "rtemis_input_error")
+      )
+    }
+  }
+  if (has_validation && is.null(weights) != is.null(weights_validation)) {
+    given <- if (is.null(weights)) "weights_validation" else "weights"
+    absent <- if (is.null(weights)) "weights" else "weights_validation"
+    if (selects_on_validation(hyperparameters)) {
+      rtemis.core::abort(
+        "`",
+        given,
+        "` must come with `",
+        absent,
+        "`: ",
+        hyperparameters@algorithm,
+        " chooses its model on `dat_validation`, so both sets are weighted or ",
+        "neither is.\nPass `",
+        absent,
+        "`, with 1 for every case where its cases count equally.",
+        class = c("rtemis_null_input", "rtemis_input_error")
+      )
+    }
+  }
+  # A tuning fit is given the weights of its held-out cases, which LightGBM and
+  # XGBoost select `nrounds` with.
+  if (
+    !is.null(weights_validation) &&
+      !selects_on_validation(hyperparameters) &&
+      !(S7_inherits(hyperparameters, Hyperparameters) &&
+        hyperparameters@tuned == TUNED_STATUS_TUNING)
+  ) {
+    msg0(
+      "`weights_validation` has no effect: ",
+      hyperparameters@algorithm,
+      " does not choose its model on `dat_validation`.",
+      verbosity = verbosity
+    )
+  }
+  if (
+    !is.null(weights) &&
+      needs_tuning(hyperparameters) &&
+      !is.null(tuner_config) &&
+      tuner_config[["resampler_config"]]@type == "LOOCV"
+  ) {
+    rtemis.core::abort(
+      "The resampler of `tuner_config` must hold out more than one case per ",
+      "resample where `weights` is set, not leave-one-out: the weight of a ",
+      "single held-out case cancels.\nUse `setup_KFold()`, ",
+      "`setup_StratSub()`, or `setup_Bootstrap()`.",
+      class = c("rtemis_unsupported_error", "rtemis_input_error")
+    )
+  }
+  invisible(NULL)
+} # /rtemis::check_weights_use
+
+
+# %% check_resample_weights ----
+#' Check that every resample has weighted cases to fit and to score
+#'
+#' @param weights Optional Numeric: Case weights of the resampled cases.
+#' @param resamples List of Integer: Training indices of each resample.
+#' @param held_out Logical: Whether the held-out cases are weighted too, as in
+#'   tuning. The test cases of outer resampling count once each.
+#'
+#' @return NULL, invisibly.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+check_resample_weights <- function(weights, resamples, held_out) {
+  if (is.null(weights)) {
+    return(invisible(NULL))
+  }
+  for (i in seq_along(resamples)) {
+    sets <- c(
+      training = all(weights[resamples[[i]]] == 0),
+      `held-out` = held_out && all(weights[-resamples[[i]]] == 0)
+    )
+    if (any(sets)) {
+      rtemis.core::abort(
+        "Each resample must have ",
+        names(sets)[sets][[1L]],
+        " cases with a weight above 0; in resample ",
+        i,
+        " of ",
+        length(resamples),
+        " every weight was 0.\nRemove the cases with a weight of 0, or use ",
+        "fewer resamples.",
+        class = c("rtemis_value_error", "rtemis_data_error")
+      )
+    }
+  }
+  invisible(NULL)
+} # /rtemis::check_resample_weights
 
 
 # %% check_unsupervised_data ----

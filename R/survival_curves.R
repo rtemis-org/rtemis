@@ -34,9 +34,10 @@ SURVIVAL_GRID_AT_RISK <- 0.1
 survival_grid <- function(y) {
   time <- survival_time(y)
   events <- sort(time[survival_event(y) == 1])
-  # Share of cases with a time at or after each event time.
-  at_risk <- 1 -
-    findInterval(events, sort(time), left.open = TRUE) / length(time)
+  # Share of cases with a time at or after each event time. The count is
+  # divided once, so a share of exactly a tenth equals the limit.
+  before <- findInterval(events, sort(time), left.open = TRUE)
+  at_risk <- (length(time) - before) / length(time)
   within <- events[at_risk >= SURVIVAL_GRID_AT_RISK]
   if (length(within) == 0L) {
     within <- events
@@ -527,6 +528,7 @@ check_survival_times <- function(times, object) {
 #' censoring.
 #'
 #' @param y `survival_outcome` vector or `SurvivalOutcome` object.
+#' @param weights Optional Numeric: Case weights.
 #'
 #' @return Function of `(times, before)`: the probability of being uncensored
 #'   at `times`, or immediately before them where `before` is TRUE.
@@ -534,21 +536,50 @@ check_survival_times <- function(times, object) {
 #' @author EDG
 #' @keywords internal
 #' @noRd
-censoring_survival <- function(y) {
+censoring_survival <- function(y, weights = NULL) {
   time <- survival_time(y)
   censored <- survival_event(y) == 0
   distinct <- sort(unique(time))
   position <- match(time, distinct)
-  n_censored <- tabulate(position[censored], nbins = length(distinct))
-  n_events <- tabulate(position[!censored], nbins = length(distinct))
-  at_risk <- rev(cumsum(rev(n_censored + n_events))) - n_events
+  weights <- weights %||% rep(1, length(time))
+  known <- !is.na(position)
+  at_each_time <- unname(rowsum(
+    cbind(weights * censored, weights)[known, , drop = FALSE],
+    position[known]
+  ))
+  n_censored <- at_each_time[, 1L]
+  # The cases with a later time, and those censored at this one. Added rather
+  # than subtracted from a total, so that the hazard at the last time is
+  # exactly 1 with fractional weights.
+  later <- rev(cumsum(rev(at_each_time[, 2L])))[-1L]
+  at_risk <- c(later, 0) + n_censored
   # A time with events only has no risk set for censoring and no step.
-  hazard <- ifelse(n_censored > 0L, n_censored / at_risk, 0)
+  hazard <- ifelse(n_censored > 0, n_censored / at_risk, 0)
   probability <- c(1, cumprod(1 - hazard))
   function(times, before = FALSE) {
     probability[findInterval(times, distinct, left.open = before) + 1L]
   }
 } # /rtemis::censoring_survival
+
+
+# %% median_follow_up ----
+#' Median follow-up by the reverse Kaplan-Meier estimate
+#'
+#' The first time by which half of the cases would have been censored, had no
+#' event ended their follow-up (Schemper and Smith, 1996).
+#'
+#' @param y `survival_outcome` vector or `SurvivalOutcome` object.
+#'
+#' @return Numeric scalar: First observed time with a probability of being
+#'   uncensored of at most 0.5; `NA` where it stays above 0.5.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+median_follow_up <- function(y) {
+  times <- sort(unique(survival_time(y)))
+  times[censoring_survival(y)(times) <= 0.5][1L]
+} # /rtemis::median_follow_up
 
 
 # %% kaplan_meier ----

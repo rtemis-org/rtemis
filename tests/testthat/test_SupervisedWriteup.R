@@ -25,7 +25,37 @@ set.seed(2026)
   outer_resampling_config = setup_KFold(n_resamples = 5L),
   verbosity = 0L
 )
-.mods <- list(bin = .mod_bin, reg = .mod_reg, res = .mod_res)
+set.seed(2026)
+.surv <- set_survival_outcome(
+  data.frame(
+    x1 = rnorm(120),
+    x2 = rnorm(120),
+    time = round(rexp(120, rate = 1 / 200), 1),
+    event = rep(c(TRUE, TRUE, FALSE), 40)
+  ),
+  time = "time",
+  event = "event",
+  time_unit = "days"
+)
+.mod_surv <- train(
+  .surv[1:80, ],
+  dat_test = .surv[81:120, ],
+  hyperparameters = setup_CART(),
+  verbosity = 0L
+)
+.mod_surv_res <- train(
+  .surv,
+  hyperparameters = setup_CART(),
+  outer_resampling_config = setup_KFold(n_resamples = 3L),
+  verbosity = 0L
+)
+.mods <- list(
+  bin = .mod_bin,
+  reg = .mod_reg,
+  res = .mod_res,
+  surv = .mod_surv,
+  surv_res = .mod_surv_res
+)
 .wus <- lapply(.mods, writeup)
 
 # Paragraph templates of a writeup.
@@ -623,6 +653,9 @@ test_that("a writeup record validates against its published schema", {
     engine = "ajv"
   )
   expect_true(validate(as_json(doc), verbose = TRUE))
+  for (nm in c("surv", "surv_res")) {
+    expect_true(validate(as_json(record_object(.wus[[nm]])), verbose = TRUE))
+  }
   # Negative cases: a value kind and an algorithm outside their vocabularies.
   bad <- doc
   bad[["values"]][["kind"]][[1L]] <- "number"

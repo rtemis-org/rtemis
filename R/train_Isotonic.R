@@ -14,6 +14,7 @@
 #' @param x tabular data: Training set. Only a single predictor is allowed.
 #' @param weights Not used.
 #' @param dat_validation Not used.
+#' @param weights_validation Optional Numeric vector: Not used.
 #' @param verbosity Integer: If > 0, print messages.
 #'
 #' @return Object of class `stepfun`.
@@ -26,6 +27,7 @@ method(train_, IsotonicHyperparameters) <- function(
   x,
   weights = NULL,
   dat_validation = NULL,
+  weights_validation = NULL,
   execution_config = setup_FutureExecution(),
   verbosity = 1L
 ) {

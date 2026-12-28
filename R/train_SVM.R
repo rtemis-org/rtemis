@@ -57,6 +57,7 @@ svm_class_weights <- function(weights, y) {
 #' @param weights Optional Numeric vector: Case weights, constant within each
 #'   class of a classification outcome; `train()` computes them from `ifw`.
 #' @param dat_validation Optional tabular data: Not used for Linear SVM.
+#' @param weights_validation Optional Numeric vector: Not used.
 #' @param verbosity Integer: If > 0, print messages.
 #'
 #' @return Object of class `svm`.
@@ -69,6 +70,7 @@ method(train_, LinearSVMHyperparameters) <- function(
   x,
   weights = NULL,
   dat_validation = NULL,
+  weights_validation = NULL,
   execution_config = setup_FutureExecution(),
   verbosity = 1L
 ) {
@@ -141,6 +143,7 @@ method(train_, LinearSVMHyperparameters) <- function(
 #' @param weights Optional Numeric vector: Case weights, constant within each
 #'   class of a classification outcome; `train()` computes them from `ifw`.
 #' @param dat_validation Optional tabular data: Not used for Radial SVM.
+#' @param weights_validation Optional Numeric vector: Not used.
 #' @param verbosity Integer: If > 0, print messages.
 #'
 #' @return Object of class `svm`.
@@ -153,6 +156,7 @@ method(train_, RadialSVMHyperparameters) <- function(
   x,
   weights = NULL,
   dat_validation = NULL,
+  weights_validation = NULL,
   execution_config = setup_FutureExecution(),
   verbosity = 1L
 ) {

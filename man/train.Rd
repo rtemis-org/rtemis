@@ -9,6 +9,7 @@ train(
   dat_validation = NULL,
   dat_test = NULL,
   weights = NULL,
+  weights_validation = NULL,
   preprocessor_config = NULL,
   decomposition_config = NULL,
   hyperparameters = NULL,
@@ -32,7 +33,11 @@ data in name, order, and type (numeric or factor).}
 
 \item{dat_test}{Tabular data: Test set data, with the same requirement.}
 
-\item{weights}{Optional vector of case weights.}
+\item{weights}{Optional Numeric vector [0, Inf): Case weights of the training data, one per row
+of \code{x}. See the Case weights section.}
+
+\item{weights_validation}{Optional Numeric vector [0, Inf): Case weights of \code{dat_validation}, one
+per row.}
 
 \item{preprocessor_config}{Optional SupervisedPreprocessorConfig object: Setup using \link{setup_SupervisedPreprocessor}.}
 
@@ -140,6 +145,23 @@ within the follow-up of the training set.
 
 \code{predict(mod, newdata, times = )} returns survival probabilities at chosen times. Tuning
 minimizes the integrated Brier score by default; see \link{survival_metrics} for the metrics.
+
+\strong{Case weights}
+
+\code{weights} and \code{weights_validation} choose the model; no reported metric is weighted.
+\itemize{
+\item \code{weights} enters the fit. Tuning weights the held-out cases of each resample by it as well,
+and averages the metric over resamples with each counting once.
+\item \code{weights_validation} enters the choice an algorithm makes on \code{dat_validation}: the number of
+leaves of LINAD and the number of epochs of MLP. For these two algorithms, \code{weights} and
+\code{weights_validation} are given together. Every other algorithm takes \code{dat_validation} for its
+metrics alone, and \code{weights_validation} has no effect.
+\item The training, validation, and test metrics of the returned model count each case once.
+}
+
+\code{ifw = TRUE} in the hyperparameters of a classification sets the case weights of both sets, from
+the class frequencies of the training outcome. It is not combined with \code{weights}, and the tuning
+metric does not take it.
 
 \strong{Resampling}
 
