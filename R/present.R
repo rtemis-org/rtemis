@@ -303,12 +303,16 @@ method(comparison_drawing, class_list) <- function(
     })
     names(values) <- x[["splits"]]
     chart_data <- data.frame(model = x[["models"]], values, check.names = FALSE)
-    config <- rtemis.draw::setup_BarConfig(
-      x = "model",
-      y = names(values),
-      ylim = ylim,
-      palette = palette %||% unname(split_colors(names(values))),
-      ylab = labelify(x[["metric"]])
+    # rtemis.draw 0.5.4 has no `ylim` in a BarConfig; its axis follows the data.
+    config <- compat_call(
+      rtemis.draw::setup_BarConfig,
+      list(
+        x = "model",
+        y = names(values),
+        ylim = ylim,
+        palette = palette %||% unname(split_colors(names(values))),
+        ylab = labelify(x[["metric"]])
+      )
     )
     missing <- sum(is.na(unlist(values)))
     if (missing) {
@@ -352,18 +356,22 @@ method(comparison_drawing, class_list) <- function(
     # Each model keeps its color in every panel, and the panels share one
     # value axis.
     rtemis.draw::draw(
-      rtemis.draw::setup_BoxplotConfig(
-        x = "value",
-        group = "model",
-        observation = "fold",
-        boxpoints = boxpoints,
-        quartiles = quartiles,
-        whisker = whisker,
-        palette = palette,
-        color_by_group = TRUE,
-        ylim = limits,
-        title = split,
-        ylab = labelify(x[["metric"]])
+      # rtemis.draw 0.5.4 has neither `color_by_group` nor `ylim`.
+      compat_call(
+        rtemis.draw::setup_BoxplotConfig,
+        list(
+          x = "value",
+          group = "model",
+          observation = "fold",
+          boxpoints = boxpoints,
+          quartiles = quartiles,
+          whisker = whisker,
+          palette = palette,
+          color_by_group = TRUE,
+          ylim = limits,
+          title = split,
+          ylab = labelify(x[["metric"]])
+        )
       ),
       data = rows,
       theme = theme

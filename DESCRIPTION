@@ -1,5 +1,5 @@
 Package: rtemis
-Version: 1.4.6
+Version: 1.4.7
 Title: Schema-Driven Machine Learning and Visualization
 Date: 2026-12-26
 Authors@R: person(given = "E.D.", family = "Gennatas", role = c("aut", "cre", "cph"), 
@@ -34,7 +34,7 @@ Imports:
     parallel,
     parallelly,
     rtemis.core (>= 0.5.0),
-    rtemis.draw (>= 0.6.0),
+    rtemis.draw (>= 0.5.4),
     stats,
     S7,
     survival,

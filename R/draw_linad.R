@@ -33,10 +33,8 @@ linad_theme <- function(theme = NULL) {
     theme <- rtemis.draw::theme_light()
   }
   check_is_S7(theme, rtemis.draw::Theme)
-  list(
-    bg = css2hex(theme@bg_color),
-    fg = css2hex(theme@fg_color)
-  )
+  # Reads the themes of rtemis.draw 0.5.4 and 0.6.0.
+  lapply(compat_theme_colors(theme), css2hex)
 } # /rtemis::linad_theme
 
 

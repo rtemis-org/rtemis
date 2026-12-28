@@ -1,3 +1,10 @@
+# rtemis 1.4.7
+
+- `review()` and `writeup()` support survival models. The integrated Brier score is compared with the Kaplan-Meier curve of the training cases, and concordance with 0.5.
+- `explain()` supports survival models: the contributions sum to the risk score, and a positive one raises the risk. For a resampled model they sum to the averaged risk score.
+- `review()` reports a resampled regression whose predictions are constant within each resample.
+- `train()` refuses `weights` and `ifw = TRUE` for TabNet, since tabnet accepts case weights and does not use them.
+
 # rtemis 1.4.6
 
 - `train()` supports right-censored survival outcomes. `set_survival_outcome()` combines a time and an event column into the outcome, and `survival_outcome()` builds that column; `survival_time()` and `survival_event()` read its two parts.
@@ -7,9 +14,6 @@
 - `survival_metrics()` returns the integrated Brier score and the concordance of a survival prediction.
 - `survival_table()` returns the observed and the predicted survival of risk groups of a survival model, and `plot_survival()` draws them.
 - `calibration_table()` compares predicted event probabilities with observed proportions by bin, for classification and survival models.
-- `review()` and `writeup()` support survival models. The integrated Brier score is compared with the Kaplan-Meier curve of the training cases, and concordance with 0.5.
-- `explain()` supports survival models: the contributions sum to the risk score, and a positive one raises the risk. For a resampled model they sum to the averaged risk score.
-- `review()` reports a resampled regression whose predictions are constant within each resample.
 - The `outcome` of `setup_SuperConfig()` and `setup_SuperConfigLive()` takes the output of `setup_SurvivalOutcome()`, which names the time and event columns.
 - A config is refused when `weights` names the outcome column, when `features` or `weights` names a column of a survival outcome, or when `positive_class` is set for one.
 - `predict()` refuses a predictor whose type (numeric or factor) differs from the training data, for every algorithm: text for a numeric column or for a factor is an error that names the column.
@@ -20,7 +24,6 @@
 - `conformal()`, `explain()`, and `bias_variance()` refuse cases with missing predictors for every algorithm that takes none in training.
 - `conformal()` refuses a calibration case without an outcome or a prediction.
 - `train()` refuses a constant numeric predictor for MLP and TabNet, which standardize it, and names the column.
-- `train()` refuses `weights` and `ifw = TRUE` for TabNet, since tabnet accepts case weights and does not use them.
 - `train()` refuses a predictor of class `integer64`, which backends read as other numbers.
 - `predict()` on a Ranger or BART model reports the cases whose factor level is absent from training, as one-hot encoding does.
 - `get_predictions(calibrated = TRUE)` returns the calibrated predictions of a resampled classification, and its calibrated confusion matrices are counted from them.
@@ -48,7 +51,7 @@
 - The nodes of a `SupervisedSession` take the status `"running"`, `"completed"`, `"failed"`, or `"aborted"`, the vocabulary of R8 and rtemis.core, and `session_timeline()` marks a failed or aborted node in the column `incomplete`.
 - A record's provenance states `status`, `"completed"`, `"failed"`, or `"aborted"`, in place of `outcome`, and, for an aborted run, `cause`: `"request"`, `"interrupt"`, `"time_limit"`, or `"shutdown"`. `record()` takes `status` and `cause`.
 - The events that a session's nodes send to the message sink of 'rtemis.core' carry `phase`, `"start"` or `"end"`, and the node's `status`; `level` is the severity, `"error"` for a failed node.
-- rtemis requires 'rtemis.core' 0.5.0 and 'rtemis.draw' 0.6.0.
+- rtemis requires 'rtemis.core' 0.5.0 and 'rtemis.draw' 0.5.4. `plot_pr()`, `pr_table()`, and the `ylim` of `present()` on a list of models require 'rtemis.draw' 0.6.0.
 - `observed_predicted_table()` returns the observed and predicted values of a regression model with the least-squares line of each sample. The line and its R-squared come from every case; `max_points` bounds the points returned, as a random sample that keeps the extreme values.
 - `roc_table()` and `pr_table()` give `n_vertices`, the number of vertices of each curve before `max_points` is applied.
 - `setup_LightGBM(force_nrounds = )` trains exactly that number of rounds without early stopping, also with `dat_validation` and during tuning, and the model predicts with every round.
