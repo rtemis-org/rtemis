@@ -133,6 +133,8 @@ method(repr, Implementation) <- function(x, output_type = NULL, ...) {
 #'   What ended an aborted run; `NULL` for a run that completed or failed.
 #' @field data_training,data_validation,data_test Optional `DataFingerprint`: Identity of
 #'   each dataset used.
+#' @field weights_training,weights_validation Optional `DataFingerprint`: Identity of the case
+#'   weights of the training and the validation dataset; `NULL` for a run without case weights.
 #'
 #' @author EDG
 #' @noRd

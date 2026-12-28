@@ -532,10 +532,10 @@ check_supervised <- function(
 # %% check_case_weights ----
 #' Check case weights before anything divides by their mean
 #'
-#' Weighted Grams, Cholesky factorizations and weighted means all assume the
-#' same four things, and every one of them fails silently or unhelpfully when
-#' they do not hold: a length matching the data, finite values, nothing
-#' negative, and a mean above zero.
+#' Weighted Gram matrices, Cholesky factorizations, and weighted means assume
+#' four properties: a length matching the data, finite values, no negative
+#' value, and a mean above zero. Without them, these computations return a
+#' wrong value or an error that does not name the weights.
 #'
 #' Called once from [train] so every algorithm is covered, and again from the
 #' `train_()` methods whose numerics depend on it, since `train_()` is a public
@@ -828,7 +828,7 @@ check_resample_weights <- function(weights, resamples, held_out) {
     }
   }
   invisible(NULL)
-} # /rtemis::check_case_weights
+} # /rtemis::check_resample_weights
 
 
 # %% check_unsupervised_data ----

@@ -707,8 +707,8 @@ test_that("x-rtemis carries what the keywords cannot express", {
 
 test_that("the data-dependent $comment names the dimension the value follows", {
   comment_of <- function(prop) spec_to_schema(get_spec(prop))[["$comment"]]
-  # A length bound names its own noun, so a per-case value never reads as if it
-  # might be per-feature.
+  # A length bound names its own noun, so a per-case value reads as
+  # per-case, not as per-feature.
   expect_match(
     comment_of(prop_float(
       NULL,
@@ -991,10 +991,10 @@ test_that("a record keeps unset fields rather than omitting them", {
 
 
 # %% Wire shapes JSON cannot infer from R ----
-# R has no scalar and no unnamed-list literal, so two shapes that are obvious in
-# the schema are ambiguous in the value. Both broke real documents: a GLMNET fold
-# that settled on one `lambda` emitted a number where an array was declared, and
-# collection names require a declared map to survive serialization.
+# R has no scalar and no unnamed-list literal, so two shapes that the schema
+# states are ambiguous in the value: a GLMNET fold with one `lambda` holds a
+# number where the schema declares an array, and collection names require a
+# declared map to survive serialization.
 
 test_that("a one-element array value stays an array on the wire", {
   hp <- setup_GLMNET(penalty_factor = 0.5)
@@ -1108,7 +1108,7 @@ test_that("a fold's tuning block is declared, not an open object", {
   tuning <- record(mod)[["folds"]][[1L]][["tuning"]]
   expect_identical(
     sort(names(tuning)),
-    c("best", "param_grid", "training", "validation")
+    c("best", "case_weighted", "param_grid", "training", "validation")
   )
   # The three tables join on `param_combo_id`.
   expect_true("param_combo_id" %in% names(tuning[["param_grid"]]))
@@ -1118,6 +1118,7 @@ test_that("a fold's tuning block is declared, not an open object", {
   expect_true(all(
     CLASSIFICATION_OVERALL_REQUIRED %in% names(tuning[["training"]])
   ))
+  expect_false(tuning[["case_weighted"]])
   # The winner is keyed by hyperparameter, which is why those keys are data.
   expect_identical(names(tuning[["best"]]), "maxdepth")
 })
@@ -1127,7 +1128,7 @@ test_that("the tuning schema declares the score tables it emits", {
   sch <- tuning_schema()
   expect_identical(
     sort(names(sch[["properties"]])),
-    c("best", "param_grid", "training", "validation")
+    c("best", "case_weighted", "param_grid", "training", "validation")
   )
   # A candidate row is closed, so an undeclared metric is an error rather than
   # something a reader silently drops.
