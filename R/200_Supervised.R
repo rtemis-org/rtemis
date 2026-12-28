@@ -3154,11 +3154,7 @@ pooled_folds <- function(x, name) {
     return(pool_survival_predictions(folds))
   }
   if (S7_inherits(first, SurvivalOutcome)) {
-    return(survival_outcome(
-      unlist(lapply(folds, survival_time)),
-      unlist(lapply(folds, survival_event)),
-      time_unit = survival_time_unit(first)
-    ))
+    return(pool_survival_outcomes(folds))
   }
   if (is.matrix(first)) do.call(rbind, folds) else unlist(folds)
 } # /rtemis::pooled_folds
@@ -4563,26 +4559,31 @@ method(get_metrics, SupervisedRes) <- function(
 } # /rtemis::get_metrics.SupervisedRes
 
 
-# %% stored_supervised_predictions ----
-#' Predictions stored on a supervised model
+# %% stored_samples ----
+#' Outcomes and predictions stored on a supervised model
 #'
-#' Implements `get_predictions()` for `Supervised` and `SupervisedRes` models.
-#' A sample is stored when its predicted values are; its true values and
-#' probabilities are read beside them.
+#' One definition of the samples a model stores and of the checks on `sample`
+#' and `calibrated`, read by `get_predictions()`, `survival_table()`, and
+#' `calibration_table()`. A sample is stored when its predicted values are.
 #'
 #' @param x `Supervised` or `SupervisedRes` object.
 #' @param sample Optional Character: Sample name.
 #' @param calibrated Logical: If TRUE, read the calibrated predictions.
-#' @param samples Character: Samples the class of `x` can store.
 #'
-#' @return data.table, as `get_predictions()`.
+#' @return List with one element per stored sample, or per resample of it: a
+#'   list with elements `sample`, `resample` (NULL for a `Supervised` model),
+#'   `true`, `predicted`, `prob`, and `independent`: whether one fitted model
+#'   predicted each case once, as a confidence interval over the cases requires.
+#'   A bootstrap training set repeats cases, and the calibrated predictions of a
+#'   resample come from the several fits of its calibration.
 #'
 #' @author EDG
 #' @keywords internal
 #' @noRd
-stored_supervised_predictions <- function(x, sample, calibrated, samples) {
+stored_samples <- function(x, sample = NULL, calibrated = FALSE) {
   check_logical_scalar(calibrated)
   suffix <- if (calibrated) "_calibrated" else ""
+  samples <- c("training", "validation", "test")
   stored <- samples[vapply(
     samples,
     function(s) {
@@ -4621,7 +4622,7 @@ stored_supervised_predictions <- function(x, sample, calibrated, samples) {
     stored <- sample
   }
   resampled <- S7_inherits(x, SupervisedRes)
-  pieces <- lapply(stored, function(s) {
+  entries <- lapply(stored, function(s) {
     true <- if (resampled && calibrated) {
       # The cases of a calibration model are in the order of its resamples.
       lapply(x@calibration_models, pooled_folds, paste0("y_", s))
@@ -4632,26 +4633,63 @@ stored_supervised_predictions <- function(x, sample, calibrated, samples) {
     prob_name <- paste0("predicted_prob_", s, suffix)
     prob <- if (prop_exists(x, prob_name)) prop(x, prob_name)
     if (!resampled) {
-      return(prediction_rows(s, NULL, true, predicted, prob))
+      return(list(list(
+        sample = s,
+        resample = NULL,
+        true = true,
+        predicted = predicted,
+        prob = prob,
+        independent = TRUE
+      )))
     }
     ids <- x@resample_ids
-    data.table::rbindlist(
-      lapply(seq_along(ids), function(i) {
-        prediction_rows(
-          s,
-          ids[[i]],
-          resample_entry(true, ids, i),
-          resample_entry(predicted, ids, i),
-          resample_entry(prob, ids, i)
-        )
-      }),
-      use.names = TRUE,
-      fill = TRUE
-    )
+    lapply(seq_along(ids), function(i) {
+      repeats_cases <- s == "training" &&
+        anyDuplicated(x@outer_resampler@resamples[[ids[[i]]]]) > 0L
+      list(
+        sample = s,
+        resample = ids[[i]],
+        true = resample_entry(true, ids, i),
+        predicted = resample_entry(predicted, ids, i),
+        prob = resample_entry(prob, ids, i),
+        independent = !calibrated && !repeats_cases
+      )
+    })
   })
+  unlist(entries, recursive = FALSE)
+} # /rtemis::stored_samples
+
+
+# %% stored_supervised_predictions ----
+#' Predictions stored on a supervised model
+#'
+#' Implements `get_predictions()` for `Supervised` and `SupervisedRes` models.
+#'
+#' @param x `Supervised` or `SupervisedRes` object.
+#' @param sample Optional Character: Sample name.
+#' @param calibrated Logical: If TRUE, read the calibrated predictions.
+#'
+#' @return data.table, as `get_predictions()`.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+stored_supervised_predictions <- function(x, sample, calibrated) {
   # A resample whose probabilities are missing has none of the probability
   # columns; `fill` gives its rows NA there.
-  data.table::rbindlist(pieces, use.names = TRUE, fill = TRUE)
+  data.table::rbindlist(
+    lapply(stored_samples(x, sample, calibrated), function(entry) {
+      prediction_rows(
+        entry[["sample"]],
+        entry[["resample"]],
+        entry[["true"]],
+        entry[["predicted"]],
+        entry[["prob"]]
+      )
+    }),
+    use.names = TRUE,
+    fill = TRUE
+  )
 } # /rtemis::stored_supervised_predictions
 
 
@@ -4731,8 +4769,7 @@ method(get_predictions, Supervised) <- function(
   stored_supervised_predictions(
     x,
     sample = sample,
-    calibrated = calibrated,
-    samples = c("training", "validation", "test")
+    calibrated = calibrated
   )
 } # /rtemis::get_predictions.Supervised
 
@@ -4746,8 +4783,7 @@ method(get_predictions, SupervisedRes) <- function(
   stored_supervised_predictions(
     x,
     sample = sample,
-    calibrated = calibrated,
-    samples = c("training", "test")
+    calibrated = calibrated
   )
 } # /rtemis::get_predictions.SupervisedRes
 

@@ -399,6 +399,26 @@ pool_survival_predictions <- function(predictions) {
 } # /rtemis::pool_survival_predictions
 
 
+# %% pool_survival_outcomes ----
+#' Outcomes of different cases as one vector
+#'
+#' @param outcomes List of `survival_outcome` vectors or `SurvivalOutcome`
+#' objects with one time unit.
+#'
+#' @return `survival_outcome` vector: The cases of each element, in order.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+pool_survival_outcomes <- function(outcomes) {
+  survival_outcome(
+    unlist(lapply(outcomes, survival_time)),
+    unlist(lapply(outcomes, survival_event)),
+    time_unit = survival_time_unit(outcomes[[1L]])
+  )
+} # /rtemis::pool_survival_outcomes
+
+
 # %% resampled_survival ----
 #' Prediction of a resampled survival model
 #'
@@ -442,6 +462,29 @@ resampled_survival <- function(predict_folds, type, avg_fn, times = NULL) {
 } # /rtemis::resampled_survival
 
 
+# %% check_increasing_times ----
+#' Require positive times in increasing order
+#'
+#' @param times Numeric: Requested times.
+#'
+#' @return NULL, invisibly.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+check_increasing_times <- function(times) {
+  check_pos_double_vector(times)
+  if (is.unsorted(times, strictly = TRUE)) {
+    rtemis.core::abort(
+      "`times` must be in increasing order without repeats.\n",
+      "Use `sort(unique(times))`.",
+      class = c("rtemis_value_error", "rtemis_input_error")
+    )
+  }
+  invisible(NULL)
+} # /rtemis::check_increasing_times
+
+
 # %% check_survival_times ----
 #' Check the times a survival prediction is requested at
 #'
@@ -454,14 +497,7 @@ resampled_survival <- function(predict_folds, type, avg_fn, times = NULL) {
 #' @keywords internal
 #' @noRd
 check_survival_times <- function(times, object) {
-  check_pos_double_vector(times)
-  if (is.unsorted(times, strictly = TRUE)) {
-    rtemis.core::abort(
-      "`times` must be in increasing order without repeats.\n",
-      "Use `sort(unique(times))`.",
-      class = c("rtemis_value_error", "rtemis_input_error")
-    )
-  }
+  check_increasing_times(times)
   last <- max(survival_time(object@y_training))
   if (
     !isTRUE(SURVIVAL_PARTS[[object@algorithm]][["extrapolates"]]) &&
@@ -513,3 +549,133 @@ censoring_survival <- function(y) {
     probability[findInterval(times, distinct, left.open = before) + 1L]
   }
 } # /rtemis::censoring_survival
+
+
+# %% kaplan_meier ----
+#' Kaplan-Meier estimate with confidence bounds
+#'
+#' The log-log scale has no bounds for an estimate of 0 or 1. `survfit()`
+#' states 1 and 1 for the latter, which would read as a certain estimate; they
+#' are NA here.
+#'
+#' @param y `survival_outcome` vector or `SurvivalOutcome` object.
+#'
+#' @return data.table with one row per distinct time and columns `time`,
+#'   `survival`, `lower`, `upper` (pointwise 95% bounds on the log-log scale),
+#'   `n_risk`, `n_event`, and `n_censor`.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+kaplan_meier <- function(y) {
+  # `timefix = FALSE` keeps the times as recorded, as the baseline hazard does.
+  fit <- survival::survfit(
+    as_Surv(y) ~ 1,
+    conf.type = "log-log",
+    timefix = FALSE
+  )
+  undefined <- fit[["surv"]] == 1
+  data.table::data.table(
+    time = fit[["time"]],
+    survival = fit[["surv"]],
+    lower = replace(fit[["lower"]], undefined, NA_real_),
+    upper = replace(fit[["upper"]], undefined, NA_real_),
+    n_risk = as.integer(fit[["n.risk"]]),
+    n_event = as.integer(fit[["n.event"]]),
+    n_censor = as.integer(fit[["n.censor"]])
+  )
+} # /rtemis::kaplan_meier
+
+
+# %% kaplan_meier_until ----
+#' Kaplan-Meier curve from time 0 to a last time
+#'
+#' @param y `survival_outcome` vector or `SurvivalOutcome` object.
+#' @param last Numeric: Last time of the curve.
+#'
+#' @return data.table, as `kaplan_meier()`: A row at time 0, the rows up to
+#'   `last`, and a row at `last` where cases are followed beyond it.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+kaplan_meier_until <- function(y, last) {
+  curve <- kaplan_meier(y)
+  start <- data.table::data.table(
+    time = 0,
+    survival = 1,
+    lower = NA_real_,
+    upper = NA_real_,
+    n_risk = length(survival_time(y)),
+    n_event = 0L,
+    n_censor = 0L
+  )
+  n_beyond <- sum(survival_time(y) > last)
+  curve <- rbind(start, curve[curve[["time"]] <= last, ])
+  end <- curve[NROW(curve), ]
+  if (n_beyond > 0L && end[["time"]] < last) {
+    # The estimate is constant from the last step to `last`.
+    data.table::set(
+      end,
+      j = c("time", "n_risk", "n_event", "n_censor"),
+      value = list(last, n_beyond, 0L, 0L)
+    )
+    curve <- rbind(curve, end)
+  }
+  curve
+} # /rtemis::kaplan_meier_until
+
+
+# %% read_survival ----
+#' Predicted survival at times within the stored range
+#'
+#' Reads between the stored times what `predict()` would return there. A curve
+#' of a time distribution is continuous and read on a straight line between two
+#' stored times. A curve that steps at event times is read as a step.
+#'
+#' @param prediction `SurvivalPrediction` object.
+#' @param times Numeric: Times up to the last stored one.
+#'
+#' @return Numeric matrix: One row per case, one column per element of `times`.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+read_survival <- function(prediction, times) {
+  if (!isTRUE(SURVIVAL_PARTS[[prediction@algorithm]][["extrapolates"]])) {
+    return(step_columns(prediction@survival, prediction@times, times))
+  }
+  stored <- c(0, prediction@times)
+  index <- findInterval(times, stored, rightmost.closed = TRUE)
+  share <- (times - stored[index]) / (stored[index + 1L] - stored[index])
+  after <- prediction@survival[, index, drop = FALSE]
+  start <- cbind(1, prediction@survival)[, index, drop = FALSE]
+  start + sweep(after - start, 2L, share, `*`)
+} # /rtemis::read_survival
+
+
+# %% kaplan_meier_at ----
+#' Kaplan-Meier estimate at one time
+#'
+#' @param y `survival_outcome` vector or `SurvivalOutcome` object.
+#' @param at Numeric: Time.
+#'
+#' @return Named list: `survival`, `lower`, and `upper` at `at`. All are NA
+#'   after the last case is censored, where the estimate is undefined; an
+#'   estimate that has reached 0 stays 0.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+kaplan_meier_at <- function(y, at) {
+  curve <- kaplan_meier(y)
+  row <- findInterval(at, curve[["time"]])
+  if (row == 0L) {
+    return(list(survival = 1, lower = NA_real_, upper = NA_real_))
+  }
+  estimate <- as.list(curve[row, c("survival", "lower", "upper")])
+  if (at > max(curve[["time"]]) && estimate[["survival"]] > 0) {
+    return(list(survival = NA_real_, lower = NA_real_, upper = NA_real_))
+  }
+  estimate
+} # /rtemis::kaplan_meier_at

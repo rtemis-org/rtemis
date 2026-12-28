@@ -5,6 +5,8 @@
 - GLMNET, CART, and Ranger train survival models. `setup_AFT()` adds accelerated failure time models through 'survival', which predict the time to event directly.
 - `setup_XGBoost()` adds XGBoost for classification, regression, and survival, the last as an accelerated failure time model.
 - `survival_metrics()` returns the integrated Brier score and the concordance of a survival prediction.
+- `survival_table()` returns the observed and the predicted survival of risk groups of a survival model, and `plot_survival()` draws them.
+- `calibration_table()` compares predicted event probabilities with observed proportions by bin, for classification and survival models.
 - The `outcome` of `setup_SuperConfig()` and `setup_SuperConfigLive()` takes the output of `setup_SurvivalOutcome()`, which names the time and event columns.
 - A config is refused when `weights` names the outcome column, when `features` or `weights` names a column of a survival outcome, or when `positive_class` is set for one.
 - `predict()` refuses a predictor whose type (numeric or factor) differs from the training data, for every algorithm: text for a numeric column or for a factor is an error that names the column.
