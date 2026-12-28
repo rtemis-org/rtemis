@@ -444,7 +444,7 @@ provenance_of <- function(x, status = "completed", cause = NULL) {
   started <- if (is.null(session)) NULL else session@started
   finished <- if (is.null(session)) NULL else session@finished
   info <- if (has("session_info")) prop(x, "session_info") else list()
-  # A model saved by an earlier version has no such property.
+  # A model read from a file can lack the property.
   inputs <- if (
     has("input_fingerprints") && prop_exists(x, "input_fingerprints")
   ) {
