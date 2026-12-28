@@ -42,3 +42,4 @@ AGENTS.md
 CLAUDE.md
 .claude/
 SKILL.md
+.ruff_cache/

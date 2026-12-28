@@ -32,3 +32,4 @@
 ^CRAN-SUBMISSION$
 ^inst/WORDLIST$
 ^coverage$
+^\.ruff_cache$
