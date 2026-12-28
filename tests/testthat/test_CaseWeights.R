@@ -480,15 +480,31 @@ test_that("LINAD weights the choice of its size", {
 
 test_that("LightGBM and XGBoost weight the choice of the number of rounds", {
   skip_if_not_installed("lightgbm")
+  # The state of a tuning cell, where early stopping selects `nrounds`.
+  in_tuning <- function(hyperparameters) {
+    update(
+      hyperparameters,
+      list(),
+      tuned = rtemis:::TUNED_STATUS_TUNING
+    )
+  }
   lightgbm_loss <- function(drop_zero) {
-    model <- validation_fit(setup_LightGBM(), regression_dat, drop_zero)
+    model <- validation_fit(
+      in_tuning(setup_LightGBM()),
+      regression_dat,
+      drop_zero
+    )
     unlist(model[["record_evals"]][["validation"]][["l2"]][["eval"]])
   }
   expect_equal(lightgbm_loss(FALSE), lightgbm_loss(TRUE))
 
   skip_if_not_installed("xgboost")
   xgboost_loss <- function(drop_zero) {
-    model <- validation_fit(setup_XGBoost(), regression_dat, drop_zero)
+    model <- validation_fit(
+      in_tuning(setup_XGBoost()),
+      regression_dat,
+      drop_zero
+    )
     attributes(model)[["evaluation_log"]][["validation_rmse"]]
   }
   expect_gt(length(xgboost_loss(FALSE)), 0L)

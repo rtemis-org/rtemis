@@ -649,7 +649,7 @@ selects_on_validation <- function(hyperparameters) {
       switch(
         member@algorithm,
         MLP = TRUE,
-        LINAD = !all(unlist(member[["force_max_leaves"]])) ||
+        LINAD = !all(candidate_values(member[["force_max_leaves"]])) ||
           !is.null(member[["patience"]]),
         FALSE
       )
@@ -676,7 +676,7 @@ searched_ifw <- function(hyperparameters) {
     function(name) {
       any(vapply(
         members,
-        function(member) any(unlist(member[[name]]) %in% TRUE),
+        function(member) any(candidate_values(member[[name]]) %in% TRUE),
         logical(1L)
       ))
     },
