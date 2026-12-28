@@ -16,6 +16,7 @@
 #' @field discriminator Optional Character: Family dispatch property.
 #' @field discriminator_description Optional Character: Dispatch property help.
 #' @field order Integer [1, Inf): Presentation order within the publication role.
+#' @field structural Optional Character vector: Properties an authored document must state, because without them it has no meaning and no default can supply them.
 #' @field kind Character \{"config", "pipeline", "report", "component"\}: Document kind.
 #' @field scope Character \{"shared", "implementation"\}: Contract portability.
 #' @field domain Character: Registry subject area, independent of its producer.
@@ -102,6 +103,13 @@ SchemaPublication <- new_class(
       enum = c("object", "samples"),
       description = "Whether metrics form one object or a map of samples with resampling summaries."
     ),
+    structural = prop_string(
+      NULL,
+      nullable = TRUE,
+      vector = TRUE,
+      unique_items = TRUE,
+      description = "Properties an authored document must state, because no default can supply them."
+    ),
     kind = prop_string(
       "config",
       enum = c("config", "pipeline", "report", "component"),
@@ -162,6 +170,12 @@ SchemaPublication <- new_class(
       !is.null(self@discriminator) || !is.null(self@discriminator_description)
     ) {
       return("only a family may declare a discriminator.")
+    }
+    if (
+      !is.null(self@structural) &&
+        !(self@role == "document" && self@kind == "config")
+    ) {
+      return("@structural is declared by a document of kind 'config'.")
     }
     if (self@role != "document" && self@kind != "config") {
       return("family roots and leaves have kind 'config'.")
@@ -373,6 +387,17 @@ schema_class <- function(
         class = "rtemis_schema_error"
       )
     }
+  }
+  undeclared <- setdiff(publication@structural, names(cls@properties))
+  if (length(undeclared) > 0L) {
+    rtemis.core::abort(
+      "Structural properties must be declared by ",
+      cls@name,
+      "; undeclared: ",
+      paste(undeclared, collapse = ", "),
+      ".",
+      class = "rtemis_schema_error"
+    )
   }
   if (publication@role == "leaf" && isTRUE(cls@abstract)) {
     rtemis.core::abort(

@@ -350,9 +350,14 @@ method(print, VariableImportance) <- function(x, output_type = NULL, ...) {
 # ClassificationRes: plot_metric, plot_true_pred, plot_roc, plot_pr
 
 # %% SUPERVISED_TYPES ----
-# The two kinds of supervised learning rtemis performs, decided by the outcome:
-# a factor gives Classification, anything numeric gives Regression.
-SUPERVISED_TYPES <- c("Regression", "Classification")
+# The kinds of supervised learning rtemis performs, decided by the outcome: a
+# factor gives Classification, a survival outcome gives Survival, and anything
+# numeric gives Regression. The order is that of the alternatives in the unions
+# of `Supervised` and `SupervisedRes`, which the type selects by position.
+SUPERVISED_TYPES <- c("Regression", "Classification", "Survival")
+
+# Tasks that `review()` and `writeup()` describe.
+REVIEWED_TYPES <- c("Regression", "Classification")
 
 
 # %% Supervised ----
@@ -417,76 +422,100 @@ Supervised <- schema_class(
         `rtemis-ml::ExecutionConfig` = "https://schema.rtemis.org/execution/python/v1/schema.json"
       )
     ),
-    # The outcome, in the same shape as the predictions it is compared against:
-    # numeric for regression, a factor of its levels for classification.
+    # The outcome: numeric for regression, a factor of its levels for
+    # classification, and a `SurvivalOutcome` for survival.
     y_training = prop_state(prop_union(
       list(
         prop_external(prop_array(prop_float(NULL, nullable = TRUE))),
-        prop_external(prop_factor(allow_missing = TRUE))
+        prop_external(prop_factor(allow_missing = TRUE)),
+        prop_object(SurvivalOutcome)
       ),
       nullable = FALSE,
-      description = "Observed outcomes for the training sample, in row order. Numeric values or categorical levels and codes; unavailable values are null."
+      description = "Observed outcomes for the training sample, in row order. Numeric values, categorical levels and codes, or a survival outcome; unavailable values are null."
     )),
     y_validation = prop_state(prop_union(
       list(
         prop_external(prop_array(prop_float(NULL, nullable = TRUE))),
-        prop_external(prop_factor(allow_missing = TRUE))
+        prop_external(prop_factor(allow_missing = TRUE)),
+        prop_object(SurvivalOutcome)
       ),
       nullable = TRUE,
-      description = "Observed outcomes for the validation sample, in row order. Numeric values or categorical levels and codes; unavailable values are null."
+      description = "Observed outcomes for the validation sample, in row order. Numeric values, categorical levels and codes, or a survival outcome; unavailable values are null."
     )),
     y_test = prop_state(prop_union(
       list(
         prop_external(prop_array(prop_float(NULL, nullable = TRUE))),
-        prop_external(prop_factor(allow_missing = TRUE))
+        prop_external(prop_factor(allow_missing = TRUE)),
+        prop_object(SurvivalOutcome)
       ),
       nullable = TRUE,
-      description = "Observed outcomes for the test sample, in row order. Numeric values or categorical levels and codes; unavailable values are null."
+      description = "Observed outcomes for the test sample, in row order. Numeric values, categorical levels and codes, or a survival outcome; unavailable values are null."
     )),
     # Regression predicts numeric, classification predicts a factor of the
-    # outcome's levels; there is no third case.
+    # outcome's levels, and survival predicts a `SurvivalPrediction`.
     predicted_training = prop_state(prop_union(
       list(
         prop_external(prop_array(prop_float(NULL, nullable = TRUE))),
-        prop_external(prop_factor(allow_missing = TRUE))
+        prop_external(prop_factor(allow_missing = TRUE)),
+        prop_object(SurvivalPrediction)
       ),
       nullable = FALSE,
-      description = "Predictions for the training sample, in row order. Numeric values or categorical levels and codes; unavailable values are null."
+      description = "Predictions for the training sample, in row order. Numeric values, categorical levels and codes, or a survival prediction; unavailable values are null."
     )),
     predicted_validation = prop_state(prop_union(
       list(
         prop_external(prop_array(prop_float(NULL, nullable = TRUE))),
-        prop_external(prop_factor(allow_missing = TRUE))
+        prop_external(prop_factor(allow_missing = TRUE)),
+        prop_object(SurvivalPrediction)
       ),
       nullable = TRUE,
-      description = "Predictions for the validation sample, in row order. Numeric values or categorical levels and codes; unavailable values are null."
+      description = "Predictions for the validation sample, in row order. Numeric values, categorical levels and codes, or a survival prediction; unavailable values are null."
     )),
     predicted_test = prop_state(prop_union(
       list(
         prop_external(prop_array(prop_float(NULL, nullable = TRUE))),
-        prop_external(prop_factor(allow_missing = TRUE))
+        prop_external(prop_factor(allow_missing = TRUE)),
+        prop_object(SurvivalPrediction)
       ),
       nullable = TRUE,
-      description = "Predictions for the test sample, in row order. Numeric values or categorical levels and codes; unavailable values are null."
+      description = "Predictions for the test sample, in row order. Numeric values, categorical levels and codes, or a survival prediction; unavailable values are null."
     )),
     metrics_training = prop_state(prop_union(
-      list(prop_object(RegressionMetrics), prop_object(ClassificationMetrics)),
+      list(
+        prop_object(RegressionMetrics),
+        prop_object(ClassificationMetrics),
+        prop_object(SurvivalMetrics)
+      ),
       nullable = FALSE,
       description = "Metrics for the training sample."
     )),
     metrics_validation = prop_state(prop_union(
-      list(prop_object(RegressionMetrics), prop_object(ClassificationMetrics)),
+      list(
+        prop_object(RegressionMetrics),
+        prop_object(ClassificationMetrics),
+        prop_object(SurvivalMetrics)
+      ),
       nullable = TRUE,
       description = "Metrics for the validation sample."
     )),
     metrics_test = prop_state(prop_union(
-      list(prop_object(RegressionMetrics), prop_object(ClassificationMetrics)),
+      list(
+        prop_object(RegressionMetrics),
+        prop_object(ClassificationMetrics),
+        prop_object(SurvivalMetrics)
+      ),
       nullable = TRUE,
       description = "Metrics for the test sample."
     )),
     xnames = prop_string(
       vector = TRUE,
       description = "Predictor names in the order expected by the fitted model."
+    ),
+    # Output of `predictor_types()` for the data as supplied, before
+    # preprocessing. Assigned by `train()` after construction.
+    predictor_types = prop_runtime(
+      "Type of each predictor in the data supplied to training, which new data must match.",
+      cls = class_character
     ),
     varimp = prop_object(
       VariableImportance,
@@ -580,6 +609,8 @@ Supervised <- schema_class(
               id = paste0("supervised.rows.", observed, ".", predicted),
               left = observed,
               right = predicted,
+              left_rows = "time",
+              right_rows = "risk_score",
               message = paste0(
                 observed,
                 " and ",
@@ -668,10 +699,33 @@ Supervised <- schema_class(
 ) # /rtemis::Supervised
 
 
+# %% check_new_types ----
+#' Compare new data with the predictor types a model records
+#'
+#' A model saved by a version that records no types is not checked.
+#'
+#' @param object `Supervised` object.
+#' @param newdata tabular data: New data, before any preprocessing.
+#' @param where Character: The data in the message, such as `"`newdata`"`.
+#'
+#' @return NULL, invisibly.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+check_new_types <- function(object, newdata, where) {
+  if (prop_exists(object, "predictor_types")) {
+    check_predictor_types(newdata, object@predictor_types, where)
+  }
+  invisible(NULL)
+} # /rtemis::check_new_types
+
+
 # %% supervised_features ----
 #' Put `newdata` in the shape the fitted backend was trained on
 #'
-#' Re-applies, in order, the stored user preprocessor and decomposition,
+#' Requires each predictor to have the type it had in the training data, then
+#' re-applies, in order, the stored user preprocessor and decomposition,
 #' enforces predictor names and order, then applies the algorithm-internal
 #' preprocessor.
 #'
@@ -684,6 +738,10 @@ Supervised <- schema_class(
 #' @param execution_config Optional `ExecutionConfig`: Where the stored
 #' decomposition is applied; NULL means the host's defaults.
 #' @param verbosity Integer: Verbosity level.
+#' @param where Character: The data in an error message: the argument that holds
+#' `newdata` in the function the user called.
+#' @param complete Logical: If TRUE, an algorithm that predicts `NA` for a case
+#' with a missing predictor refuses the case as well.
 #'
 #' @return `newdata`, transformed.
 #'
@@ -694,9 +752,13 @@ supervised_features <- function(
   object,
   newdata,
   execution_config = NULL,
-  verbosity = 1L
+  verbosity = 1L,
+  where = "`newdata`",
+  complete = FALSE
 ) {
   check_inherits(newdata, "data.frame")
+  # Before any preprocessing, on the columns as `train()` received them.
+  check_new_types(object, newdata, where)
 
   # Apply user-specified preprocessor if available
   if (!is.null(object@preprocessor)) {
@@ -728,29 +790,13 @@ supervised_features <- function(
   # runs at that same point. An internal preprocessor that widens the frame
   # (one-hot encoding a factor) would otherwise be compared against names that
   # predate the encoding and fail on data that is in fact correct.
-  if (!identical(names(newdata), object@xnames)) {
-    extra_cols <- setdiff(names(newdata), object@xnames)
-    missing_cols <- setdiff(object@xnames, names(newdata))
-    rtemis.core::abort(
-      "Predictor names and order in newdata must exactly match training data.\n",
-      "Expected ",
-      length(object@xnames),
-      " columns; got ",
-      NCOL(newdata),
-      ".\n",
-      if (length(extra_cols) > 0L) {
-        paste0("Unexpected columns: ", paste(extra_cols, collapse = ", "))
-      } else {
-        "Unexpected columns: none."
-      },
-      "\n",
-      if (length(missing_cols) > 0L) {
-        paste0("Missing columns: ", paste(missing_cols, collapse = ", "))
-      } else {
-        "Missing columns: none."
-      },
-      class = c("rtemis_dim_error", "rtemis_data_error")
-    )
+  check_predictor_names(newdata, object@xnames, where)
+  if (
+    complete ||
+      identical(object@type, "Survival") ||
+      !object@algorithm %in% SUPERVISED_PREDICTS_NA
+  ) {
+    check_complete_predictors(newdata, object@algorithm, object@type, where)
   }
 
   # Apply algorithm-specific preprocessor if available
@@ -766,6 +812,53 @@ supervised_features <- function(
 } # /rtemis::supervised_features
 
 
+# %% predict_model ----
+#' Predict with a fitted backend model
+#'
+#' @param model Fitted model of the algorithm's backend.
+#' @param newdata tabular data: Predictors, already transformed.
+#' @param type Character: One of `SUPERVISED_TYPES`.
+#' @param times Optional Numeric: Times to predict survival at.
+#' @param time_unit Optional Character: Unit of `times`.
+#' @param execution_config Optional `ExecutionConfig`: Where the prediction runs.
+#' @param verbosity Integer: Verbosity level.
+#'
+#' @return `SurvivalPrediction` object for a survival model; output of
+#' `predict_super()` otherwise.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+predict_model <- function(
+  model,
+  newdata,
+  type,
+  times = NULL,
+  time_unit = NULL,
+  execution_config = NULL,
+  verbosity = 0L
+) {
+  if (identical(type, "Survival")) {
+    predict_survival(
+      model = model,
+      newdata = newdata,
+      times = times,
+      time_unit = time_unit,
+      execution_config = execution_config,
+      verbosity = verbosity
+    )
+  } else {
+    predict_super(
+      model = model,
+      newdata = newdata,
+      type = type,
+      execution_config = execution_config,
+      verbosity = verbosity
+    )
+  }
+} # /rtemis::predict_model
+
+
 # %% predict_supervised_ ----
 #' Run the `Supervised` prediction pipeline
 #'
@@ -778,9 +871,13 @@ supervised_features <- function(
 #' @param newdata tabular data: New data to predict.
 #' @param execution_config Optional `ExecutionConfig`: Where and with what the
 #' prediction runs; NULL means the host's defaults.
+#' @param times Optional Numeric: Times to predict survival at, for a survival
+#' model; NULL means the times of the stored predictions.
 #' @param verbosity Integer: Verbosity level.
+#' @param where,complete As for `supervised_features()`.
 #'
-#' @return Output of `predict_super()` (raw predictions / probabilities).
+#' @return Output of `predict_super()` (raw predictions / probabilities), or a
+#' `SurvivalPrediction` object for a survival model.
 #'
 #' @author EDG
 #' @keywords internal
@@ -789,8 +886,23 @@ predict_supervised_ <- function(
   object,
   newdata,
   execution_config = NULL,
-  verbosity = 1L
+  times = NULL,
+  verbosity = 1L,
+  where = "`newdata`",
+  complete = FALSE
 ) {
+  survival <- identical(object@type, "Survival")
+  if (!is.null(times)) {
+    if (!survival) {
+      rtemis.core::abort(
+        "`times` applies to a survival model, not to a ",
+        tolower(object@type),
+        " model.",
+        class = c("rtemis_unsupported_error", "rtemis_input_error")
+      )
+    }
+    times <- check_survival_times(times, object)
+  }
   # Resolved before the call, not inside it. `predict_super()` is an S7 generic
   # with explicit formals, so its dispatch frame holds each argument as a
   # promise; an error raised while one is being forced leaves that promise
@@ -801,12 +913,16 @@ predict_supervised_ <- function(
     object,
     newdata,
     execution_config = execution_config,
-    verbosity = verbosity
+    verbosity = verbosity,
+    where = where,
+    complete = complete
   )
-  predicted <- predict_super(
-    model = object@model,
-    newdata = features,
+  predicted <- predict_model(
+    object@model,
+    features,
     type = object@type,
+    times = if (survival) times %||% object@predicted_training@times,
+    time_unit = if (survival) object@y_training@time_unit,
     execution_config = execution_config,
     verbosity = verbosity
   )
@@ -830,12 +946,19 @@ predict_supervised_ <- function(
 #' Predict Method for `Supervised` objects
 #'
 #' @param object `Supervised` object.
-#' @param newdata data.frame or similar: New data to predict.
+#' @param newdata data.frame or similar: New data to predict, with the
+#' predictors of the training data in name, order, and type (numeric or factor).
 #' @param execution_config Optional `ExecutionConfig` object: Threads for a
 #' backend that threads at prediction are its `n_workers_algorithm`, or its
 #' worker count, and its `device` the compute device for a model that can move.
 #' `NULL` uses the host's default worker count and selects the device
 #' automatically -- the machine that predicts decides, not the one that trained.
+#' @param times Optional Numeric (0, Inf): For a survival model, the times to
+#' predict survival at, in increasing order; `NULL` uses the times of the stored
+#' predictions.
+#'
+#' @return Numeric vector for a regression, matrix of probabilities for a
+#' classification, and `SurvivalPrediction` object for a survival model.
 #'
 #' @noRd
 method(predict, Supervised) <- function(
@@ -843,12 +966,14 @@ method(predict, Supervised) <- function(
   newdata,
   execution_config = NULL,
   verbosity = 1L,
+  times = NULL,
   ...
 ) {
   predict_supervised_(
     object,
     newdata,
     execution_config = execution_config,
+    times = times,
     verbosity = verbosity
   )
 } # /rtemis::predict.Supervised
@@ -1051,52 +1176,43 @@ method(repr, Supervised) <- function(
       ),
       " Calibrated using ",
       desc_alg(x@calibrator),
-      ".\n"
+      " on ",
+      x@n_calibration,
+      if (x@calibrated_on_test) " test",
+      " cases.\n"
     )
   }
 
   out <- paste0(out, "\n")
 
-  # {Regression, Classification} vs. CalibratedClassification
   if (prop_exists(x, "calibration_model")) {
-    # CalibratedClassification
-    # Metrics, training
-    out <- paste0(
-      out,
-      # repr(x@metrics_training, pad = 2L, output_type = output_type)
-      repr_CalibratedClassificationMetrics(
-        x@metrics_training,
-        x@metrics_training_calibrated,
-        pad = pad + 2L,
-        output_type = output_type
-      )
-    )
-
-    # Metrics, validation
-    if (!is.null(x@metrics_validation)) {
+    # Calibrated models: before and after, for each sample
+    for (sample in c("training", "validation", "test")) {
+      metrics <- prop(x, paste0("metrics_", sample))
+      if (is.null(metrics)) {
+        next
+      }
+      calibrated <- prop(x, paste0("metrics_", sample, "_calibrated"))
       out <- paste0(
         out,
-        "\n",
-        repr_CalibratedClassificationMetrics(
-          x@metrics_validation,
-          x@metrics_validation_calibrated,
-          pad = pad + 2L,
-          output_type = output_type
-        )
-      )
-    }
-
-    # Metrics, test
-    if (!is.null(x@metrics_test)) {
-      out <- paste0(
-        out,
-        "\n",
-        repr_CalibratedClassificationMetrics(
-          x@metrics_test,
-          x@metrics_test_calibrated,
-          pad = pad + 2L,
-          output_type = output_type
-        )
+        if (sample != "training") "\n",
+        if (is.null(calibrated)) {
+          paste0(
+            repr(metrics, pad = pad + 2L, output_type = output_type),
+            strrep(" ", pad + 2L),
+            italic(
+              "Before calibration. The calibrator was fitted on these cases.\n",
+              output_type = output_type
+            )
+          )
+        } else {
+          repr_prepost_metrics(
+            metrics,
+            calibrated,
+            pad = pad + 2L,
+            output_type = output_type
+          )
+        }
       )
     }
   } else {
@@ -1180,6 +1296,11 @@ method(to_json, Supervised) <- function(x, ...) {
   }
   if (prop_exists(x, "calibration_model")) {
     out[["calibrator"]] <- x@calibrator
+    out[["n_calibration"]] <- x@n_calibration
+    out[["calibrated_on_test"]] <- x@calibrated_on_test
+    out[["calibration_fingerprint"]] <- .to_json_value(
+      x@calibration_fingerprint
+    )
     out[["calibration_model"]] <- .to_json_value(x@calibration_model)
     if (prop_exists(x, "metrics_training_calibrated")) {
       out[["metrics_training_calibrated"]] <-
@@ -1352,6 +1473,34 @@ desc_preprocessing_decomposition <- function(
 } # /rtemis::desc_preprocessing_decomposition
 
 
+# %% desc_survival_metrics ----
+# Both metrics of a survival model, the integrated Brier score first: it
+# assesses the survival probabilities, and the concordance the order of the
+# cases. `training` and `test` are single-row tables of metrics; `test` is NULL
+# for a model without a test set. The text ends without a period.
+desc_survival_metrics <- function(training, test = NULL, prefix = "") {
+  one <- function(metric, label) {
+    paste0(
+      "the ",
+      prefix,
+      label,
+      " was ",
+      ddSci(training[[metric]]),
+      " on the training set",
+      if (!is.null(test)) {
+        paste0(" and ", ddSci(test[[metric]]), " on the test set")
+      }
+    )
+  }
+  text <- paste0(
+    one("integrated_brier_score", "integrated Brier score"),
+    if (is.null(test)) " and " else ", and ",
+    one("concordance", "concordance index")
+  )
+  sub("^the", "The", text)
+} # /rtemis::desc_survival_metrics
+
+
 # %% desc.Supervised ----
 method(desc, Supervised) <- function(x) {
   type <- x@type
@@ -1393,6 +1542,16 @@ method(desc, Supervised) <- function(x) {
     } else {
       out <- paste0(out, ".")
     }
+  } else if (type == "Survival") {
+    out <- paste0(
+      out,
+      " ",
+      desc_survival_metrics(
+        x@metrics_training@metrics,
+        if (!is.null(x@metrics_test)) x@metrics_test@metrics
+      ),
+      "."
+    )
   } else if (type == "Regression") {
     out <- paste(
       out,
@@ -1501,6 +1660,9 @@ Classification <- schema_class(
               id = paste0("classification.rows.", probabilities, ".", other),
               left = probabilities,
               right = other,
+              # Every declared alternative of the operand is countable; `type`
+              # excludes the survival one here.
+              right_rows = if (prefix == "y_") "time" else "risk_score",
               message = paste0(
                 probabilities,
                 " and ",
@@ -1627,6 +1789,25 @@ Classification <- schema_class(
 ) # /rtemis::Classification
 
 
+# %% prop_n_calibration ----
+#' Number of cases a calibrator was fitted on
+#'
+#' Read from the calibration model of a calibrated `Classification` or
+#' `Survival` model.
+#'
+#' @return S7 property.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+prop_n_calibration <- function() {
+  new_property(getter = function(self) {
+    y <- self@calibration_model@y_training
+    if (is.factor(y)) length(y) else length(survival_time(y))
+  })
+} # /rtemis::prop_n_calibration
+
+
 # %% CalibratedClassification ----
 #' CalibratedClassification
 #'
@@ -1642,14 +1823,19 @@ CalibratedClassification <- new_class(
   parent = Classification,
   properties = list(
     calibration_model = Supervised,
-    # The algorithm that produced the calibration map. `calibrate()` may
-    # substitute one calibrator for another, so this is read from the fitted
-    # model, so it names what ran and the run is reproducible from its output.
+    # The algorithm of the calibration map, read from the fitted model so that
+    # it names what ran.
     calibrator = new_property(
       getter = function(self) {
         self@calibration_model@algorithm
       }
     ),
+    n_calibration = prop_n_calibration(),
+    # Identity of the calibration cases; NULL where they came as vectors.
+    calibration_fingerprint = NULL | DataFingerprint,
+    # Whether the calibration cases are the model's test set. That set then has
+    # no calibrated results.
+    calibrated_on_test = class_logical,
     # `prob2categorical()` builds these, so they are always factors: the class
     # is calibrated *classification*, with no regression arm to widen for.
     predicted_training_calibrated = class_factor,
@@ -1674,114 +1860,76 @@ CalibratedClassification <- new_class(
     metrics_validation_calibrated = NULL | Metrics,
     metrics_test_calibrated = NULL | Metrics
   ),
-  constructor = function(classification_model, calibration_model) {
-    # Predict calibrated probabilities of classification model datasets
+  constructor = function(
+    classification_model,
+    calibration_model,
+    calibration_fingerprint = NULL,
+    calibrated_on_test = FALSE
+  ) {
     # Calibrated probabilities are probabilities: same shape rule as the
     # uncalibrated ones, so a consumer reads either without branching.
-    predicted_prob_training_calibrated <- prob_matrix(predict(
-      calibration_model,
-      data.frame(
-        predicted_probabilities = positive_prob(
-          classification_model@predicted_prob_training
+    calibrate_sample <- function(sample) {
+      prob <- prop(classification_model, paste0("predicted_prob_", sample))
+      if (is.null(prob) || (sample == "test" && calibrated_on_test)) {
+        return(NULL)
+      }
+      prob <- prob_matrix(calibrated_probabilities(calibration_model, prob))
+      true <- prop(classification_model, paste0("y_", sample))
+      predicted <- prob2categorical(prob, levels = levels(true))
+      list(
+        prob = prob,
+        predicted = predicted,
+        metrics = classification_metrics(
+          true_labels = true,
+          predicted_labels = predicted,
+          predicted_prob = prob,
+          sample = paste("Calibrated", tools::toTitleCase(sample))
         )
       )
-    ))
-    predicted_prob_validation_calibrated <- if (
-      !is.null(classification_model@predicted_prob_validation)
-    ) {
-      prob_matrix(predict(
-        calibration_model,
-        data.frame(
-          predicted_probabilities = positive_prob(
-            classification_model@predicted_prob_validation
-          )
-        )
-      ))
-    } else {
-      NULL
     }
-    predicted_prob_test_calibrated <- if (
-      !is.null(classification_model@predicted_prob_test)
-    ) {
-      prob_matrix(predict(
-        calibration_model,
-        data.frame(
-          predicted_probabilities = positive_prob(
-            classification_model@predicted_prob_test
-          )
-        )
-      ))
-    } else {
-      NULL
-    }
-    # Predict calibrated labels of classification model datasets
-    predicted_training_calibrated <- prob2categorical(
-      predicted_prob_training_calibrated,
-      levels = levels(classification_model@y_training)
-    )
-    predicted_validation_calibrated <- if (
-      !is.null(classification_model@predicted_prob_validation)
-    ) {
-      prob2categorical(
-        predicted_prob_validation_calibrated,
-        levels = levels(classification_model@y_validation)
-      )
-    } else {
-      NULL
-    }
-    predicted_test_calibrated <- if (
-      !is.null(classification_model@predicted_prob_test)
-    ) {
-      prob2categorical(
-        predicted_prob_test_calibrated,
-        levels = levels(classification_model@y_test)
-      )
-    } else {
-      NULL
-    }
-    metrics_training_calibrated <- classification_metrics(
-      true_labels = classification_model@y_training,
-      predicted_labels = predicted_training_calibrated,
-      predicted_prob = predicted_prob_training_calibrated,
-      sample = "Calibrated Training"
-    )
-    metrics_validation_calibrated <- if (
-      !is.null(classification_model@y_validation)
-    ) {
-      classification_metrics(
-        true_labels = classification_model@y_validation,
-        predicted_labels = predicted_validation_calibrated,
-        predicted_prob = predicted_prob_validation_calibrated,
-        sample = "Calibrated Validation"
-      )
-    } else {
-      NULL
-    }
-    metrics_test_calibrated <- if (!is.null(classification_model@y_test)) {
-      classification_metrics(
-        true_labels = classification_model@y_test,
-        predicted_labels = predicted_test_calibrated,
-        predicted_prob = predicted_prob_test_calibrated,
-        sample = "Calibrated Test"
-      )
-    } else {
-      NULL
-    }
+    training <- calibrate_sample("training")
+    validation <- calibrate_sample("validation")
+    test <- calibrate_sample("test")
     new_object(
       classification_model,
       calibration_model = calibration_model,
-      predicted_training_calibrated = predicted_training_calibrated,
-      predicted_validation_calibrated = predicted_validation_calibrated,
-      predicted_test_calibrated = predicted_test_calibrated,
-      predicted_prob_training_calibrated = predicted_prob_training_calibrated,
-      predicted_prob_validation_calibrated = predicted_prob_validation_calibrated,
-      predicted_prob_test_calibrated = predicted_prob_test_calibrated,
-      metrics_training_calibrated = metrics_training_calibrated,
-      metrics_validation_calibrated = metrics_validation_calibrated,
-      metrics_test_calibrated = metrics_test_calibrated
+      calibration_fingerprint = calibration_fingerprint,
+      calibrated_on_test = calibrated_on_test,
+      predicted_training_calibrated = training[["predicted"]],
+      predicted_validation_calibrated = validation[["predicted"]],
+      predicted_test_calibrated = test[["predicted"]],
+      predicted_prob_training_calibrated = training[["prob"]],
+      predicted_prob_validation_calibrated = validation[["prob"]],
+      predicted_prob_test_calibrated = test[["prob"]],
+      metrics_training_calibrated = training[["metrics"]],
+      metrics_validation_calibrated = validation[["metrics"]],
+      metrics_test_calibrated = test[["metrics"]]
     )
   }
 ) # /rtemis::CalibratedClassification
+
+
+# %% calibrated_probabilities ----
+#' Calibrate predicted probabilities
+#'
+#' @param calibration_model `Classification` or `ClassificationRes` object:
+#' Calibration model.
+#' @param predicted Numeric matrix or vector: Probabilities of the calibrated
+#' model.
+#'
+#' @return Numeric matrix, as `predict()` on `calibration_model`.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+calibrated_probabilities <- function(calibration_model, predicted) {
+  # Calibration maps one score per case, so the positive class's column is what
+  # the calibration model was fitted on.
+  predict(
+    calibration_model,
+    newdata = data.frame(predicted_probabilities = positive_prob(predicted))
+  )
+} # /rtemis::calibrated_probabilities
 
 
 # %% predict.CalibratedClassification ----
@@ -1798,17 +1946,9 @@ method(predict, CalibratedClassification) <- function(
   # underlying model is queried. `predict` is an S3/base generic, so the parent
   # `Supervised` method cannot be invoked via `super()`; call the shared pipeline
   # helper instead.
-  # Calibration maps one score per case, so the positive class's column is what
-  # the calibration model was fitted on.
-  raw_prob <- positive_prob(predict_supervised_(
-    object,
-    newdata,
-    execution_config = execution_config
-  ))
-  # Get the calibration model's predicted probabilities
-  predict(
+  calibrated_probabilities(
     object@calibration_model,
-    newdata = data.frame(predicted_probabilities = raw_prob)
+    predict_supervised_(object, newdata, execution_config = execution_config)
   )
 } # /rtemis::predict.CalibratedClassification
 
@@ -1907,6 +2047,215 @@ Regression <- schema_class(
 ) # /rtemis::Regression
 
 
+# %% Survival ----
+#' @title Survival
+#' @description
+#' Supervised subclass for survival models.
+#'
+#' The outcomes are supplied as `survival_outcome` columns and stored as
+#' `SurvivalOutcome` objects. The metrics of every sample weight for censoring
+#' with the training outcome of this fit.
+#'
+#' @author EDG
+#' @noRd
+Survival <- schema_class(
+  name = "Survival",
+  parent = Supervised,
+  publication = SchemaPublication(
+    kind = "report",
+    scope = "shared",
+    description = "Portable survival result."
+  ),
+  rules = list(RequireConditions(
+    id = "survival.type",
+    message = "type must identify survival.",
+    conditions = list(SchemaPredicate(property = "type", equals = "Survival"))
+  )),
+  constructor = function(
+    algorithm = NULL,
+    model = NULL,
+    preprocessor = NULL, # Preprocessor
+    preprocessor_internal = NULL, # Algorithm-specific preprocessor
+    decomposition = NULL, # Decomposition
+    hyperparameters = NULL, # Hyperparameters
+    tuner = NULL, # Tuner
+    execution_config, # ExecutionConfig
+    y_training = NULL,
+    y_validation = NULL,
+    y_test = NULL,
+    predicted_training = NULL,
+    predicted_validation = NULL,
+    predicted_test = NULL,
+    xnames = NULL,
+    varimp = NULL,
+    question = NULL,
+    data_fingerprint = NULL
+  ) {
+    y_training <- as_SurvivalOutcome(y_training)
+    y_validation <- as_SurvivalOutcome(y_validation)
+    y_test <- as_SurvivalOutcome(y_test)
+    # Metrics ----
+    sample_metrics <- function(true, predicted, sample) {
+      if (is.null(true)) {
+        return(NULL)
+      }
+      survival_metrics(
+        true,
+        predicted,
+        true_training = y_training,
+        sample = sample
+      )
+    }
+    new_object(
+      Supervised(
+        algorithm = algorithm,
+        model = model,
+        type = "Survival",
+        preprocessor = preprocessor,
+        preprocessor_internal = preprocessor_internal,
+        decomposition = decomposition,
+        hyperparameters = hyperparameters,
+        tuner = tuner,
+        execution_config = execution_config,
+        y_training = y_training,
+        y_validation = y_validation,
+        y_test = y_test,
+        predicted_training = predicted_training,
+        predicted_validation = predicted_validation,
+        predicted_test = predicted_test,
+        metrics_training = sample_metrics(
+          y_training,
+          predicted_training,
+          "Training"
+        ),
+        metrics_validation = sample_metrics(
+          y_validation,
+          predicted_validation,
+          "Validation"
+        ),
+        metrics_test = sample_metrics(y_test, predicted_test, "Test"),
+        xnames = xnames,
+        varimp = varimp,
+        question = question,
+        data_fingerprint = data_fingerprint
+      )
+    )
+  }
+) # /rtemis::Survival
+
+
+# %% CalibratedSurvival ----
+#' @title CalibratedSurvival
+#'
+#' @description
+#' `Survival` model with a survival calibrator of its risk score.
+#'
+#' @author EDG
+#' @noRd
+CalibratedSurvival <- new_class(
+  name = "CalibratedSurvival",
+  parent = Survival,
+  properties = list(
+    calibration_model = Supervised,
+    # See `CalibratedClassification` for these four.
+    calibrator = new_property(
+      getter = function(self) {
+        self@calibration_model@algorithm
+      }
+    ),
+    n_calibration = prop_n_calibration(),
+    calibration_fingerprint = NULL | DataFingerprint,
+    calibrated_on_test = class_logical,
+    predicted_training_calibrated = SurvivalPrediction,
+    predicted_validation_calibrated = NULL | SurvivalPrediction,
+    predicted_test_calibrated = NULL | SurvivalPrediction,
+    metrics_training_calibrated = Metrics,
+    metrics_validation_calibrated = NULL | Metrics,
+    metrics_test_calibrated = NULL | Metrics
+  ),
+  constructor = function(
+    survival_model,
+    calibration_model,
+    calibration_fingerprint = NULL,
+    calibrated_on_test = FALSE
+  ) {
+    calibrate_sample <- function(sample) {
+      predicted <- prop(survival_model, paste0("predicted_", sample))
+      if (is.null(predicted) || (sample == "test" && calibrated_on_test)) {
+        return(NULL)
+      }
+      predicted <- calibrated_survival(calibration_model, predicted)
+      list(
+        predicted = predicted,
+        # Weighted for censoring by the model's training set, as its
+        # uncalibrated metrics are.
+        metrics = survival_metrics(
+          prop(survival_model, paste0("y_", sample)),
+          predicted,
+          true_training = survival_model@y_training,
+          sample = paste("Calibrated", tools::toTitleCase(sample))
+        )
+      )
+    }
+    training <- calibrate_sample("training")
+    validation <- calibrate_sample("validation")
+    test <- calibrate_sample("test")
+    new_object(
+      survival_model,
+      calibration_model = calibration_model,
+      calibration_fingerprint = calibration_fingerprint,
+      calibrated_on_test = calibrated_on_test,
+      predicted_training_calibrated = training[["predicted"]],
+      predicted_validation_calibrated = validation[["predicted"]],
+      predicted_test_calibrated = test[["predicted"]],
+      metrics_training_calibrated = training[["metrics"]],
+      metrics_validation_calibrated = validation[["metrics"]],
+      metrics_test_calibrated = test[["metrics"]]
+    )
+  }
+) # /rtemis::CalibratedSurvival
+
+
+# %% calibrated_survival ----
+#' Survival prediction of a calibrator for given predictions
+#'
+#' @param calibration_model `Survival` or `SurvivalRes` object: Calibration
+#' model.
+#' @param predicted `SurvivalPrediction` object of the model it calibrates.
+#' @param times Optional Numeric vector: Times survival is requested at.
+#'
+#' @return `SurvivalPrediction` object.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+calibrated_survival <- function(calibration_model, predicted, times = NULL) {
+  predict(
+    calibration_model,
+    newdata = data.frame(risk_score = calibration_risk(predicted)),
+    times = times
+  )
+} # /rtemis::calibrated_survival
+
+
+# %% predict.CalibratedSurvival ----
+method(predict, CalibratedSurvival) <- function(
+  object,
+  newdata,
+  execution_config = NULL,
+  times = NULL,
+  ...
+) {
+  check_inherits(newdata, "data.frame")
+  predicted <- predict_supervised_(
+    object,
+    newdata,
+    execution_config = execution_config
+  )
+  calibrated_survival(object@calibration_model, predicted, times)
+} # /rtemis::predict.CalibratedSurvival
+
+
 # %% make_Supervised ----
 make_Supervised <- function(
   algorithm = NULL,
@@ -1959,7 +2308,8 @@ make_Supervised <- function(
       binclasspos = binclasspos
     )
   } else {
-    Regression(
+    constructor <- if (is_survival_outcome(y_training)) Survival else Regression
+    constructor(
       algorithm = algorithm,
       model = model,
       preprocessor = preprocessor,
@@ -2020,7 +2370,8 @@ SupervisedRes <- schema_class(
     models = prop_state(prop_union(
       list(
         prop_collection(Regression, min_items = 1L),
-        prop_collection(Classification, min_items = 1L)
+        prop_collection(Classification, min_items = 1L),
+        prop_collection(Survival, min_items = 1L)
       ),
       description = "Fitted result for each successful resample, in resample_ids order."
     )),
@@ -2092,7 +2443,8 @@ SupervisedRes <- schema_class(
         prop_array(prop_external(prop_factor(
           allow_missing = TRUE,
           nullable = FALSE
-        )))
+        ))),
+        prop_array(prop_object(SurvivalOutcome, nullable = FALSE))
       ),
       description = "Observed outcomes for each training sample, in resample_ids order."
     )),
@@ -2105,7 +2457,8 @@ SupervisedRes <- schema_class(
         prop_array(prop_external(prop_factor(
           allow_missing = TRUE,
           nullable = TRUE
-        )))
+        ))),
+        prop_array(prop_object(SurvivalOutcome, nullable = TRUE))
       ),
       description = "Observed outcomes for each test sample, in resample_ids order; null entries preserve unavailable samples."
     )),
@@ -2119,7 +2472,8 @@ SupervisedRes <- schema_class(
         prop_array(prop_external(prop_factor(
           allow_missing = TRUE,
           nullable = FALSE
-        )))
+        ))),
+        prop_array(prop_object(SurvivalPrediction, nullable = FALSE))
       ),
       description = "Predictions for each training sample, in resample_ids order."
     )),
@@ -2132,21 +2486,24 @@ SupervisedRes <- schema_class(
         prop_array(prop_external(prop_factor(
           allow_missing = TRUE,
           nullable = TRUE
-        )))
+        ))),
+        prop_array(prop_object(SurvivalPrediction, nullable = TRUE))
       ),
       description = "Predictions for each test sample, in resample_ids order; null entries preserve unavailable samples."
     )),
     metrics_training = prop_state(prop_union(
       list(
         prop_object(RegressionMetricsRes),
-        prop_object(ClassificationMetricsRes)
+        prop_object(ClassificationMetricsRes),
+        prop_object(SurvivalMetricsRes)
       ),
       description = "Per-resample training metrics and aggregate summaries; res_metrics follows resample_ids order."
     )),
     metrics_test = prop_state(prop_union(
       list(
         prop_object(RegressionMetricsRes),
-        prop_object(ClassificationMetricsRes)
+        prop_object(ClassificationMetricsRes),
+        prop_object(SurvivalMetricsRes)
       ),
       description = "Per-resample test metrics and aggregate summaries; res_metrics follows resample_ids order."
     )),
@@ -2387,7 +2744,7 @@ method(repr, SupervisedRes) <- function(
   if (prop_exists(x, "calibration_models")) {
     out <- paste0(
       out,
-      repr_CalibratedClassificationResMetrics(
+      repr_prepost_metrics_res(
         x@metrics_training,
         x@metrics_training_calibrated,
         pad = 2L,
@@ -2406,7 +2763,7 @@ method(repr, SupervisedRes) <- function(
     out <- paste0(
       out,
       "\n",
-      repr_CalibratedClassificationResMetrics(
+      repr_prepost_metrics_res(
         x@metrics_test,
         x@metrics_test_calibrated,
         pad = 2L,
@@ -2479,6 +2836,13 @@ method(to_json, SupervisedRes) <- function(x, ...) {
   # Subclass-specific extras
   if (prop_exists(x, "calibration_models")) {
     out[["calibrator"]] <- x@calibrator
+    # The calibrators share one config, so the first states it for all of them.
+    out[["calibration_hyperparameters"]] <- .to_json_value(
+      x@calibration_models[[1L]]@hyperparameters
+    )
+    out[["calibration_resampler"]] <- .to_json_value(
+      x@calibration_models[[1L]]@outer_resampler
+    )
     out[["metrics_training_calibrated"]] <-
       .to_json_value(x@metrics_training_calibrated)
     out[["metrics_test_calibrated"]] <-
@@ -2524,11 +2888,20 @@ method(`[[`, SupervisedRes) <- function(x, name) {
 #' Predict Method for SupervisedRes objects
 #'
 #' @param object `SupervisedRes` object.
-#' @param newdata data.frame or similar: New data to predict.
+#' @param newdata data.frame or similar: New data to predict, with the
+#' predictors of the training data in name, order, and type (numeric or factor).
 #' @param type Character: Type of prediction to output: "avg" applies `avg_fn` to
 #' the predictions of individual models, "all" returns the predictions of all models in a
 #' data.frame. "metrics" returns a list of data.frames with a) predictions from each model, b)
 #' the mean of the predictions, and c) the standard deviation of the predictions.
+#' For survival models, "avg" averages the survival curves and derives the
+#' median time and the risk score from the average, "all" returns a list of
+#' `SurvivalPrediction` objects, and the standard deviation of "metrics" is that
+#' of the survival, one row per case and one column per time. The median time and
+#' the risk score of an average are read at the times of the stored predictions,
+#' whatever `times` is.
+#' @param times Optional Numeric (0, Inf): For survival models, the times to
+#' predict survival at; `NULL` uses the times of the stored predictions.
 #' @param execution_config Optional `ExecutionConfig` object: Threads for a
 #' backend that threads at prediction; `NULL` uses the host's default worker
 #' count.
@@ -2542,6 +2915,7 @@ method(predict, SupervisedRes) <- function(
   type = c("avg", "all", "metrics"),
   avg_fn = "mean",
   execution_config = NULL,
+  times = NULL,
   ...
 ) {
   check_inherits(newdata, "data.frame")
@@ -2550,9 +2924,20 @@ method(predict, SupervisedRes) <- function(
   # numeric vector for a regression, an `n x k` probability matrix for a
   # classification. Collected as a list: `sapply()` would flatten a matrix into
   # a column and lose the class dimension.
-  per_fold <- lapply(object@models, function(mod) {
-    predict(mod, newdata = newdata, execution_config = execution_config)
-  })
+  predict_folds <- function(times = NULL) {
+    lapply(object@models, function(mod) {
+      predict(
+        mod,
+        newdata = newdata,
+        execution_config = execution_config,
+        times = times
+      )
+    })
+  }
+  if (identical(object@type, "Survival")) {
+    return(resampled_survival(predict_folds, type, avg_fn, times))
+  }
+  per_fold <- predict_folds(times)
   switch(
     type,
     all = fold_predictions(per_fold),
@@ -2749,12 +3134,41 @@ ClassificationRes <- schema_class(
 ) # /rtemis::ClassificationRes
 
 
+# %% pooled_folds ----
+#' One property of a resampled model over all of its resamples
+#'
+#' @param x `SupervisedRes` object.
+#' @param name Character: Name of a per-resample property: outcomes, labels,
+#' probabilities, or survival predictions.
+#'
+#' @return Vector, factor, matrix, or `SurvivalPrediction`: The cases of each
+#' resample, in resample order.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+pooled_folds <- function(x, name) {
+  folds <- unname(prop(x, name))
+  first <- folds[[1L]]
+  if (S7_inherits(first, SurvivalPrediction)) {
+    return(pool_survival_predictions(folds))
+  }
+  if (S7_inherits(first, SurvivalOutcome)) {
+    return(pool_survival_outcomes(folds))
+  }
+  if (is.matrix(first)) do.call(rbind, folds) else unlist(folds)
+} # /rtemis::pooled_folds
+
+
 # %% CalibratedClassificationRes ----
 #' @title CalibratedClassificationRes
 #'
 #' @description
 #' ClassificationRes subclass for calibrated classification models.
 #' The calibration models are trained on resamples of the `ClassificationRes`'s test data.
+#' The calibrated predictions of an outer resample are those of its calibration model, which
+#' is a resampled model itself: `test` holds the cases each calibration fit left out, and
+#' `training` the cases it was fitted on, so a case is in `training` once per fit.
 #'
 #' @author EDG
 #' @noRd
@@ -2773,74 +3187,59 @@ CalibratedClassificationRes <- new_class(
     ),
     predicted_training_calibrated = new_property(
       getter = function(self) {
-        lapply(self@calibration_models, function(mod) {
-          mod@predicted_training
-        })
+        lapply(self@calibration_models, pooled_folds, "predicted_training")
       }
     ),
     predicted_test_calibrated = new_property(
       getter = function(self) {
-        lapply(self@calibration_models, function(mod) {
-          mod@predicted_test
-        })
+        lapply(self@calibration_models, pooled_folds, "predicted_test")
       }
     ),
     predicted_prob_training_calibrated = new_property(
       getter = function(self) {
-        lapply(self@calibration_models, function(mod) {
-          mod@predicted_prob_training
-        })
+        lapply(self@calibration_models, pooled_folds, "predicted_prob_training")
       }
     ),
     predicted_prob_test_calibrated = new_property(
       getter = function(self) {
-        lapply(self@calibration_models, function(mod) {
-          mod@predicted_prob_test
-        })
+        lapply(self@calibration_models, pooled_folds, "predicted_prob_test")
       }
     ),
     metrics_training_calibrated = ClassificationMetricsRes,
     metrics_test_calibrated = ClassificationMetricsRes
   ),
-  constructor = function(ClassificationRes_model, calibrations_models) {
-    # Aggregates calibrated metrics from the individual models within each calibration
-    # resample. `calibrations_models` is a list of *Res objects, each holding several
-    # models, so every individual model's metrics are extracted and aggregated.
-    all_training_metrics <- unlist(
-      lapply(calibrations_models, function(calmod) {
-        calmod@metrics_training@res_metrics
-      }),
-      recursive = FALSE
-    )
-    all_test_metrics <- unlist(
-      lapply(calibrations_models, function(calmod) {
-        calmod@metrics_test@res_metrics
-      }),
-      recursive = FALSE
-    )
-
-    metrics_training_calibrated <- ClassificationMetricsRes(
-      sample = "Training",
-      confusion_matrix = conf_table(
-        unlist(ClassificationRes_model@y_training),
-        unlist(ClassificationRes_model@predicted_training)
-      ),
-      res_metrics = all_training_metrics
-    )
-    metrics_test_calibrated <- ClassificationMetricsRes(
-      sample = "Test",
-      confusion_matrix = conf_table(
-        unlist(ClassificationRes_model@y_test),
-        unlist(ClassificationRes_model@predicted_test)
-      ),
-      res_metrics = all_test_metrics
-    )
-
+  constructor = function(classification_model, calibration_models) {
+    # One set of metrics per outer resample, over all cases its calibrators held
+    # out: the cases that the uncalibrated metrics of the resample describe. The
+    # inner folds are too small for metrics of their own.
+    metrics <- function(sample) {
+      folds <- lapply(calibration_models, function(calmod) {
+        list(
+          true = pooled_folds(calmod, paste0("y_", sample)),
+          predicted = pooled_folds(calmod, paste0("predicted_", sample)),
+          prob = pooled_folds(calmod, paste0("predicted_prob_", sample))
+        )
+      })
+      name <- paste("Calibrated", tools::toTitleCase(sample))
+      pool <- function(part) unlist(lapply(unname(folds), `[[`, part))
+      ClassificationMetricsRes(
+        sample = name,
+        confusion_matrix = conf_table(pool("true"), pool("predicted")),
+        res_metrics = lapply(folds, function(fold) {
+          classification_metrics(
+            true_labels = fold[["true"]],
+            predicted_labels = fold[["predicted"]],
+            predicted_prob = fold[["prob"]],
+            sample = name
+          )
+        })
+      )
+    }
     new_object(
-      ClassificationRes_model,
-      calibration_models = calibrations_models,
-      metrics_training_calibrated = metrics_training_calibrated,
-      metrics_test_calibrated = metrics_test_calibrated
+      classification_model,
+      calibration_models = calibration_models,
+      metrics_training_calibrated = metrics("training"),
+      metrics_test_calibrated = metrics("test")
     )
   }
 ) # /rtemis::CalibratedClassificationRes
@@ -2869,18 +3268,13 @@ method(predict, CalibratedClassificationRes) <- function(
 
   per_fold <- mapply(
     function(base_mod, cal_mod) {
-      # 1. Predict with base model. Calibration maps one score per case, so
-      #    take the positive class's column.
-      raw_prob <- positive_prob(predict(
-        base_mod,
-        newdata = newdata,
-        execution_config = execution_config
-      ))
-
-      # 2. Predict with calibration model
-      predict(
+      calibrated_probabilities(
         cal_mod,
-        newdata = data.frame(predicted_probabilities = raw_prob)
+        predict(
+          base_mod,
+          newdata = newdata,
+          execution_config = execution_config
+        )
       )
     },
     object@models,
@@ -2985,6 +3379,169 @@ RegressionRes <- schema_class(
 ) # /rtemis::RegressionRes
 
 
+# %% SurvivalRes ----
+#' @title SurvivalRes
+#'
+#' @description
+#' SupervisedRes subclass for Resampled survival models.
+#'
+#' @author EDG
+#' @noRd
+SurvivalRes <- schema_class(
+  name = "SurvivalRes",
+  parent = SupervisedRes,
+  publication = SchemaPublication(
+    kind = "report",
+    scope = "shared",
+    description = "Portable survival results aggregated over successful resamples."
+  ),
+  rules = list(RequireConditions(
+    id = "survivalres.type",
+    message = "type must identify survival.",
+    conditions = list(SchemaPredicate(property = "type", equals = "Survival"))
+  )),
+  constructor = function(
+    algorithm,
+    models,
+    preprocessor_config = NULL,
+    decomposition_config = NULL,
+    hyperparameters,
+    tuner_config,
+    outer_resampler,
+    execution_config,
+    y_training,
+    y_test = NULL,
+    predicted_training = NULL,
+    predicted_test = NULL,
+    xnames = NULL,
+    varimp = NULL,
+    question = NULL,
+    data_fingerprint = NULL
+  ) {
+    new_object(
+      SupervisedRes(
+        algorithm = algorithm,
+        models = models,
+        type = "Survival",
+        preprocessor_config = preprocessor_config,
+        decomposition_config = decomposition_config,
+        hyperparameters = hyperparameters,
+        tuner_config = tuner_config,
+        outer_resampler = outer_resampler,
+        execution_config = execution_config,
+        y_training = y_training,
+        y_test = y_test,
+        predicted_training = predicted_training,
+        predicted_test = predicted_test,
+        metrics_training = SurvivalMetricsRes(
+          sample = "Training",
+          res_metrics = lapply(models, function(mod) mod@metrics_training)
+        ),
+        metrics_test = SurvivalMetricsRes(
+          sample = "Test",
+          res_metrics = lapply(models, function(mod) mod@metrics_test)
+        ),
+        xnames = xnames,
+        varimp = varimp,
+        question = question,
+        data_fingerprint = data_fingerprint
+      )
+    )
+  }
+) # /rtemis::SurvivalRes
+
+
+# %% CalibratedSurvivalRes ----
+#' @title CalibratedSurvivalRes
+#'
+#' @description
+#' `SurvivalRes` model with one resampled calibrator per resample.
+#'
+#' @author EDG
+#' @noRd
+CalibratedSurvivalRes <- new_class(
+  name = "CalibratedSurvivalRes",
+  parent = SurvivalRes,
+  properties = list(
+    calibration_models = class_list,
+    calibrator = new_property(
+      getter = function(self) {
+        self@calibration_models[[1L]]@algorithm
+      }
+    ),
+    predicted_training_calibrated = new_property(
+      getter = function(self) {
+        lapply(self@calibration_models, pooled_folds, "predicted_training")
+      }
+    ),
+    predicted_test_calibrated = new_property(
+      getter = function(self) {
+        lapply(self@calibration_models, pooled_folds, "predicted_test")
+      }
+    ),
+    metrics_training_calibrated = SurvivalMetricsRes,
+    metrics_test_calibrated = SurvivalMetricsRes
+  ),
+  constructor = function(survival_model, calibration_models) {
+    # One set of metrics per outer resample, as for `CalibratedClassificationRes`.
+    metrics <- function(sample) {
+      name <- paste("Calibrated", tools::toTitleCase(sample))
+      res_metrics <- Map(
+        function(mod, calmod) {
+          survival_metrics(
+            pooled_folds(calmod, paste0("y_", sample)),
+            pooled_folds(calmod, paste0("predicted_", sample)),
+            true_training = mod@y_training,
+            sample = name
+          )
+        },
+        survival_model@models,
+        calibration_models
+      )
+      SurvivalMetricsRes(sample = name, res_metrics = res_metrics)
+    }
+    new_object(
+      survival_model,
+      calibration_models = calibration_models,
+      metrics_training_calibrated = metrics("training"),
+      metrics_test_calibrated = metrics("test")
+    )
+  }
+) # /rtemis::CalibratedSurvivalRes
+
+
+# %% predict.CalibratedSurvivalRes ----
+method(predict, CalibratedSurvivalRes) <- function(
+  object,
+  newdata,
+  type = c("avg", "all", "metrics"),
+  avg_fn = "mean",
+  execution_config = NULL,
+  times = NULL,
+  ...
+) {
+  check_inherits(newdata, "data.frame")
+  type <- match_arg(type, c("avg", "all", "metrics"))
+  predictions <- lapply(object@models, function(mod) {
+    predict(mod, newdata, execution_config = execution_config)
+  })
+  resampled_survival(
+    function(times) {
+      Map(
+        function(calmod, predicted) {
+          calibrated_survival(calmod, predicted, times)
+        },
+        object@calibration_models,
+        predictions
+      )
+    },
+    type = type,
+    avg_fn = avg_fn,
+    times = times
+  )
+} # /rtemis::predict.CalibratedSurvivalRes
+
+
 # %% desc.SupervisedRes ----
 method(desc, SupervisedRes) <- function(x, metric = NULL) {
   type <- x@type
@@ -3047,6 +3604,16 @@ method(desc, SupervisedRes) <- function(x, metric = NULL) {
       "in the training set and",
       ddSci(x@metrics_test@mean_metrics[[metric]]),
       "in the test set across "
+    )
+  } else if (type == "Survival") {
+    out <- paste(
+      out,
+      desc_survival_metrics(
+        x@metrics_training@mean_metrics,
+        x@metrics_test@mean_metrics,
+        prefix = "mean "
+      ),
+      "across "
     )
   } else if (type == "Regression") {
     out <- paste(
@@ -3185,7 +3752,8 @@ make_SupervisedRes <- function(
       data_fingerprint = data_fingerprint
     )
   } else {
-    RegressionRes(
+    constructor <- if (type == "Survival") SurvivalRes else RegressionRes
+    constructor(
       algorithm = algorithm,
       models = models,
       preprocessor_config = preprocessor_config,
@@ -3206,7 +3774,14 @@ make_SupervisedRes <- function(
   }
 } # /rtemis::make_SupervisedRes
 
-early_stopping_algs <- c("LightGBM", "LightRF", "LightRuleFit", "LINAD", "MLP")
+early_stopping_algs <- c(
+  "LightGBM",
+  "LightRF",
+  "LightRuleFit",
+  "LINAD",
+  "MLP",
+  "XGBoost"
+)
 
 
 # MLPModel ----
@@ -3254,6 +3829,43 @@ MLPModel <- new_class(
     history = class_data.frame
   )
 ) # /rtemis::MLPModel
+
+
+# LogisticCalibrationModel ----
+#' LogisticCalibrationModel
+#'
+#' @description
+#' Class for logistic calibration models.
+#'
+#' @field intercept Numeric: Intercept on the log-odds scale.
+#' @field slope Numeric [0, Inf): Slope of the log-odds of the predicted
+#'   probability. At 0 the calibrated probability is the same for every case.
+#' @field bound Numeric (0, 0.5): Least distance from 0 and 1 to which a
+#'   predicted probability is held before its log-odds are taken.
+#'
+#' @author EDG
+#' @noRd
+LogisticCalibrationModel <- new_class(
+  name = "LogisticCalibrationModel",
+  package = "rtemis",
+  properties = list(
+    intercept = class_double,
+    slope = class_double,
+    bound = class_double
+  ),
+  validator = function(self) {
+    values <- list(self@intercept, self@slope, self@bound)
+    if (any(lengths(values) != 1L) || !all(is.finite(unlist(values)))) {
+      return("@intercept, @slope, and @bound must each be one finite number")
+    }
+    if (self@slope < 0) {
+      return("@slope must be at least 0")
+    }
+    if (self@bound <= 0 || self@bound >= 0.5) {
+      return("@bound must be greater than 0 and less than 0.5")
+    }
+  }
+) # /rtemis::LogisticCalibrationModel
 
 
 # LightRuleFit ----
@@ -3809,6 +4421,34 @@ method(get_metric, ClassificationRes) <- function(x, set, metric) {
 } # /rtemis::get_metric.ClassificationRes
 
 
+# %% check_not_calibrated_on ----
+#' Refuse the calibrated results of a sample the calibrator was fitted on
+#'
+#' @param x Calibrated `Supervised` or `SupervisedRes` object.
+#' @param sample Character: Sample name.
+#'
+#' @return NULL, invisibly.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+check_not_calibrated_on <- function(x, sample) {
+  if (
+    sample == "test" &&
+      prop_exists(x, "calibrated_on_test") &&
+      x@calibrated_on_test
+  ) {
+    abort(
+      "This model has no calibrated test results: its calibrator was fitted on ",
+      "the test cases, which cannot assess it.\nCalibrate with other cases, ",
+      "`calibrate(x, calibration = dat)`, or predict new ones.",
+      class = c("rtemis_value_error", "rtemis_input_error")
+    )
+  }
+  invisible(NULL)
+} # /rtemis::check_not_calibrated_on
+
+
 # %% stored_supervised_metrics ----
 #' Metrics stored on a supervised model for one sample
 #'
@@ -3838,10 +4478,10 @@ stored_supervised_metrics <- function(x, sample, calibrated, samples) {
   class_name <- S7_class(x)@name
   if (calibrated && length(stored) == 0L) {
     abort(
-      "`calibrated = TRUE` requires a calibrated classifier; this is a ",
+      "`calibrated = TRUE` requires a calibrated model; this is a ",
       class_name,
-      " object. Use calibrate() to calibrate a Classification or ",
-      "ClassificationRes model.",
+      " object. Use calibrate() to calibrate a binary classification or a ",
+      "survival model.",
       class = c("rtemis_value_error", "rtemis_input_error")
     )
   }
@@ -3867,6 +4507,9 @@ stored_supervised_metrics <- function(x, sample, calibrated, samples) {
       ".",
       class = c("rtemis_value_error", "rtemis_input_error")
     )
+  }
+  if (calibrated && !sample %in% stored) {
+    check_not_calibrated_on(x, sample)
   }
   if (!sample %in% stored) {
     abort(
@@ -3916,26 +4559,31 @@ method(get_metrics, SupervisedRes) <- function(
 } # /rtemis::get_metrics.SupervisedRes
 
 
-# %% stored_supervised_predictions ----
-#' Predictions stored on a supervised model
+# %% stored_samples ----
+#' Outcomes and predictions stored on a supervised model
 #'
-#' Implements `get_predictions()` for `Supervised` and `SupervisedRes` models.
-#' A sample is stored when its predicted values are; its true values and
-#' probabilities are read beside them.
+#' One definition of the samples a model stores and of the checks on `sample`
+#' and `calibrated`, read by `get_predictions()`, `survival_table()`, and
+#' `calibration_table()`. A sample is stored when its predicted values are.
 #'
 #' @param x `Supervised` or `SupervisedRes` object.
 #' @param sample Optional Character: Sample name.
 #' @param calibrated Logical: If TRUE, read the calibrated predictions.
-#' @param samples Character: Samples the class of `x` can store.
 #'
-#' @return data.table, as `get_predictions()`.
+#' @return List with one element per stored sample, or per resample of it: a
+#'   list with elements `sample`, `resample` (NULL for a `Supervised` model),
+#'   `true`, `predicted`, `prob`, and `independent`: whether one fitted model
+#'   predicted each case once, as a confidence interval over the cases requires.
+#'   A bootstrap training set repeats cases, and the calibrated predictions of a
+#'   resample come from the several fits of its calibration.
 #'
 #' @author EDG
 #' @keywords internal
 #' @noRd
-stored_supervised_predictions <- function(x, sample, calibrated, samples) {
+stored_samples <- function(x, sample = NULL, calibrated = FALSE) {
   check_logical_scalar(calibrated)
   suffix <- if (calibrated) "_calibrated" else ""
+  samples <- c("training", "validation", "test")
   stored <- samples[vapply(
     samples,
     function(s) {
@@ -3947,15 +4595,18 @@ stored_supervised_predictions <- function(x, sample, calibrated, samples) {
   class_name <- S7_class(x)@name
   if (calibrated && length(stored) == 0L) {
     abort(
-      "`calibrated = TRUE` requires a calibrated classifier; this is a ",
+      "`calibrated = TRUE` requires a calibrated model; this is a ",
       class_name,
-      " object. Use calibrate() to calibrate a Classification or ",
-      "ClassificationRes model.",
+      " object. Use calibrate() to calibrate a binary classification or a ",
+      "survival model.",
       class = c("rtemis_value_error", "rtemis_input_error")
     )
   }
   if (!is.null(sample)) {
     check_character_scalar(sample)
+    if (calibrated && !sample %in% stored) {
+      check_not_calibrated_on(x, sample)
+    }
     if (!sample %in% stored) {
       abort(
         "This ",
@@ -3971,32 +4622,74 @@ stored_supervised_predictions <- function(x, sample, calibrated, samples) {
     stored <- sample
   }
   resampled <- S7_inherits(x, SupervisedRes)
-  pieces <- lapply(stored, function(s) {
-    true <- prop(x, paste0("y_", s))
+  entries <- lapply(stored, function(s) {
+    true <- if (resampled && calibrated) {
+      # The cases of a calibration model are in the order of its resamples.
+      lapply(x@calibration_models, pooled_folds, paste0("y_", s))
+    } else {
+      prop(x, paste0("y_", s))
+    }
     predicted <- prop(x, paste0("predicted_", s, suffix))
     prob_name <- paste0("predicted_prob_", s, suffix)
     prob <- if (prop_exists(x, prob_name)) prop(x, prob_name)
     if (!resampled) {
-      return(prediction_rows(s, NULL, true, predicted, prob))
+      return(list(list(
+        sample = s,
+        resample = NULL,
+        true = true,
+        predicted = predicted,
+        prob = prob,
+        independent = TRUE
+      )))
     }
     ids <- x@resample_ids
-    data.table::rbindlist(
-      lapply(seq_along(ids), function(i) {
-        prediction_rows(
-          s,
-          ids[[i]],
-          resample_entry(true, ids, i),
-          resample_entry(predicted, ids, i),
-          resample_entry(prob, ids, i)
-        )
-      }),
-      use.names = TRUE,
-      fill = TRUE
-    )
+    lapply(seq_along(ids), function(i) {
+      repeats_cases <- s == "training" &&
+        anyDuplicated(x@outer_resampler@resamples[[ids[[i]]]]) > 0L
+      list(
+        sample = s,
+        resample = ids[[i]],
+        true = resample_entry(true, ids, i),
+        predicted = resample_entry(predicted, ids, i),
+        prob = resample_entry(prob, ids, i),
+        independent = !calibrated && !repeats_cases
+      )
+    })
   })
+  unlist(entries, recursive = FALSE)
+} # /rtemis::stored_samples
+
+
+# %% stored_supervised_predictions ----
+#' Predictions stored on a supervised model
+#'
+#' Implements `get_predictions()` for `Supervised` and `SupervisedRes` models.
+#'
+#' @param x `Supervised` or `SupervisedRes` object.
+#' @param sample Optional Character: Sample name.
+#' @param calibrated Logical: If TRUE, read the calibrated predictions.
+#'
+#' @return data.table, as `get_predictions()`.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+stored_supervised_predictions <- function(x, sample, calibrated) {
   # A resample whose probabilities are missing has none of the probability
   # columns; `fill` gives its rows NA there.
-  data.table::rbindlist(pieces, use.names = TRUE, fill = TRUE)
+  data.table::rbindlist(
+    lapply(stored_samples(x, sample, calibrated), function(entry) {
+      prediction_rows(
+        entry[["sample"]],
+        entry[["resample"]],
+        entry[["true"]],
+        entry[["predicted"]],
+        entry[["prob"]]
+      )
+    }),
+    use.names = TRUE,
+    fill = TRUE
+  )
 } # /rtemis::stored_supervised_predictions
 
 
@@ -4031,8 +4724,8 @@ resample_entry <- function(x, ids, i) {
 #'
 #' @param sample Character: Sample name.
 #' @param resample Optional Character: Resample identifier.
-#' @param true Factor or numeric: True values.
-#' @param predicted Factor or numeric: Predicted values.
+#' @param true Factor, numeric, or `SurvivalOutcome`: True values.
+#' @param predicted Factor, numeric, or `SurvivalPrediction`: Predicted values.
 #' @param prob Optional numeric matrix or vector: Predicted probabilities, one
 #'   column per class it holds.
 #'
@@ -4046,6 +4739,13 @@ prediction_rows <- function(sample, resample, true, predicted, prob) {
   out <- data.table::data.table(sample = rep(sample, n))
   if (!is.null(resample)) {
     out[["resample"]] <- rep(resample, n)
+  }
+  if (S7_inherits(predicted, SurvivalPrediction)) {
+    out[["time"]] <- survival_time(true)
+    out[["event"]] <- as.integer(survival_event(true))
+    out[["risk_score"]] <- predicted@risk_score
+    out[["median_time"]] <- predicted@median_time
+    return(out)
   }
   out[["true"]] <- unname(true)
   out[["predicted"]] <- unname(predicted)
@@ -4069,8 +4769,7 @@ method(get_predictions, Supervised) <- function(
   stored_supervised_predictions(
     x,
     sample = sample,
-    calibrated = calibrated,
-    samples = c("training", "validation", "test")
+    calibrated = calibrated
   )
 } # /rtemis::get_predictions.Supervised
 
@@ -4084,8 +4783,7 @@ method(get_predictions, SupervisedRes) <- function(
   stored_supervised_predictions(
     x,
     sample = sample,
-    calibrated = calibrated,
-    samples = c("training", "test")
+    calibrated = calibrated
   )
 } # /rtemis::get_predictions.SupervisedRes
 
@@ -4112,11 +4810,21 @@ method(session_timeline, Supervised) <- model_session_timeline
 method(session_timeline, SupervisedRes) <- model_session_timeline
 
 
+# %% DESCRIBED_METRIC ----
+# Metric that ranks a list of models in their description, and that
+# `plot_metric()` draws by default, by task.
+DESCRIBED_METRIC <- list(
+  Classification = "balanced_accuracy",
+  Regression = "rsq",
+  Survival = "integrated_brier_score"
+)
+
+
 # Describe list of Supervised/Res ----
 #' Describe multiple Supervised or SupervisedRes objects
 #'
 #' @param x List of `Supervised` or `SupervisedRes` objects.
-#' @param metric Character: Metric to use for description. If NULL, uses "balanced_accuracy" for Classification and "rsq" for Regression.
+#' @param metric Character: Metric to use for description. If NULL, uses "balanced_accuracy" for Classification, "integrated_brier_score" for Survival, and "rsq" for Regression.
 #' @param decimal_places Integer: Number of decimal places to round metrics to.
 #' @param output_type Character {"ansi", "html", or "plain"}: Output type.
 #'
@@ -4149,7 +4857,7 @@ method(desc, class_list) <- function(
   # Check that all models are of the same type
   if (!all(sapply(x, function(m) m@type == x[[1]]@type))) {
     rtemis.core::abort(
-      "All objects must be of the same supervised learning type (Classification or Regression).",
+      "All objects must be of the same supervised learning type (Classification, Regression, or Survival).",
       class = c("rtemis_value_error", "rtemis_input_error")
     )
   }
@@ -4191,14 +4899,7 @@ method(desc, class_list) <- function(
       ".\n"
     )
     # 2. Get metric
-    if (is.null(metric)) {
-      metric <- if (suptype == "Classification") {
-        "balanced_accuracy"
-      } else {
-        "rsq"
-      }
-    }
-    metricv <- sapply(x, function(m) m@metrics_test@mean_metrics[[metric]])
+    test_metric <- function(m, metric) m@metrics_test@mean_metrics[[metric]]
   } # /SupervisedRes
   if (type == "Supervised") {
     # 1. Report names of algorithms used.
@@ -4209,26 +4910,27 @@ method(desc, class_list) <- function(
       ".\n"
     )
     # 2. Get metric
-    if (is.null(metric)) {
-      metric <- if (suptype == "Classification") {
-        "balanced_accuracy"
+    test_metric <- function(m, metric) {
+      if (suptype == "Classification") {
+        m@metrics_test@metrics[["overall"]][[metric]]
       } else {
-        "rsq"
+        m@metrics_test@metrics[[metric]]
       }
     }
-    if (suptype == "Classification") {
-      # Classification
-      metricv <- sapply(x, function(m) {
-        m@metrics_test@metrics[["overall"]][[metric]]
-      })
-    } else {
-      # Regression
-      metricv <- sapply(x, function(m) m@metrics_test@metrics[[metric]])
-    }
   } # /rtemis::Supervised
+  # Survival models are ranked by the first of their two metrics, and the second
+  # is stated beside it.
+  also <- if (is.null(metric) && suptype == "Survival") "concordance"
+  metric <- metric %||% DESCRIBED_METRIC[[suptype]]
+  metricv <- sapply(x, test_metric, metric)
 
   # 3. Report mean metric across all models, sorting by performance
-  metric_sorted <- sort(metricv, decreasing = TRUE)
+  ranked <- order(
+    metricv,
+    decreasing = metric %in% MAXIMIZED_METRICS,
+    na.last = NA
+  )
+  metric_sorted <- metricv[ranked]
   # => Get ties at specified decimal_places
   out <- paste0(
     out,
@@ -4249,6 +4951,17 @@ method(desc, class_list) <- function(
     oxfordcomma(ddSci(metric_sorted[-1], decimal_places = decimal_places)),
     " respectively."
   )
+  if (!is.null(also)) {
+    also_values <- sapply(x, test_metric, also)[ranked]
+    out <- paste0(
+      out,
+      " In the same order, their test-set ",
+      also,
+      " was ",
+      oxfordcomma(ddSci(also_values, decimal_places = decimal_places)),
+      "."
+    )
+  }
   out
 } # /rtemis::desc.list
 
@@ -4261,7 +4974,7 @@ method(desc, class_list) <- function(
 #'
 #' @details
 #' Extra arguments:
-#' - `metric`: Character: Metric to use for description. If NULL, uses "balanced_accuracy" for Classification and "rsq" for Regression.
+#' - `metric`: Character: Metric to use for description. If NULL, uses "balanced_accuracy" for Classification, "integrated_brier_score" for Survival, and "rsq" for Regression.
 #' - `decimal_places`: Integer: Number of decimal places to round metrics to.
 #' - `output_type`: Character {"ansi", "html", or "plain"}: Output type.
 #'

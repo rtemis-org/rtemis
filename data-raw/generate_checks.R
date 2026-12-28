@@ -27,12 +27,10 @@ source(file.path("data-raw", "checks.R"))
 # holds them as strings ("TRUE" / "FALSE" / NA) because it is built from a
 # character matrix; they are logical here, so that `=== true` and `=== false`
 # mean what they say and the third value is JSON null.
-# `survival` is recorded in `supervised_algorithms` but deliberately absent
-# here: rtemis dispatches no survival run, so publishing the column would offer
-# a capability nothing can act on. Add it back when survival runs exist.
 trait_columns <- c(
   "classification",
   "regression",
+  "survival",
   "handles_missing_data",
   "handles_p_greater_than_n"
 )
@@ -70,6 +68,10 @@ traits_document <- list(
       "rtemis fits this algorithm to a numeric outcome. Read with ",
       "`classification` for the same decision."
     ),
+    survival = paste0(
+      "rtemis fits this algorithm to a right-censored survival outcome, which a ",
+      "config names as an object with a time and an event column."
+    ),
     handles_missing_data = paste0(
       "The algorithm accepts a training set containing missing values. Read by ",
       "MISSING_INCOMPATIBLE, where false is an error and null a warning."
@@ -106,7 +108,7 @@ checks_document <- list(
   description = paste0(
     "Whether a config is right for the data it is about to run on, as rules ",
     "rather than as code. Each rule reads a `profile/r/v1` description of the ",
-    "dataset, a config document, the outcome column's name, and ",
+    "dataset, a config document, the outcome the config names, and ",
     "`traits/v1`; none reads the data. Generated from rtemis's own checks, ",
     "which remain the reference implementation."
   ),
@@ -114,7 +116,11 @@ checks_document <- list(
   inputs = list(
     profile = paste0(base_url, "/profile/r/v1/schema.json"),
     config = "The config being validated, with defaults resolved.",
-    outcome = "Name of the outcome column, or null to take rtemis's convention.",
+    outcome = paste0(
+      "The config's outcome: the name of the outcome column, an object naming ",
+      "the time and event columns of a survival outcome, or null to take ",
+      "rtemis's convention."
+    ),
     traits = paste0(base_url, "/traits/v1/traits.json")
   ),
   evaluation = list(

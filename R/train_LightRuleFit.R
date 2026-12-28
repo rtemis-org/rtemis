@@ -309,6 +309,7 @@ method(predict_super, LightRuleFit) <- function(
   execution_config = NULL,
   verbosity = 0L
 ) {
+  check_dependencies("glmnet")
   check_inherits(newdata, "data.frame")
 
   rules <- model@rules

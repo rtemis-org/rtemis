@@ -10,7 +10,9 @@ conformal(x, newdata, calibration = NULL, config = NULL, verbosity = 1L, ...)
 \item{x}{\code{Supervised} or \code{SupervisedRes} object.}
 
 \item{newdata}{tabular data: Cases to bound. Predictors only, in training
-order, as \code{\link[stats:predict]{stats::predict()}} requires.}
+order, as \code{\link[stats:predict]{stats::predict()}} requires. For an algorithm that takes no missing
+values in training, a missing predictor that the model's \code{preprocessor}
+leaves is an error.}
 
 \item{calibration}{Optional tabular data: Calibration cases, predictors and
 outcome, in the shape \code{train()} was given. NULL uses the model's stored test
@@ -50,7 +52,7 @@ did not see.
 \strong{Which data calibrates.} \code{calibration} is a tabular dataset holding the
 predictors and the outcome, in training shape. Left NULL, a model trained
 with \code{dat_test} calibrates on that split, whose residuals it already stores:
-\code{train()} never fits, tunes or early-stops on \code{dat_test}. Nothing else is
+\code{train()} never fits, tunes, or early-stops on \code{dat_test}. Nothing else is
 assumed clean -- a validation split may have driven early stopping, and a
 model chosen by its test metric has used that split for selection, which
 nothing in the object records.

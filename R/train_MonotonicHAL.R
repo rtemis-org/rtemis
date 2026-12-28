@@ -213,7 +213,7 @@ method(train_, MonotonicHALHyperparameters) <- function(
   hyperparameters <- record_backend_values(
     hyperparameters,
     list(
-      num_knots = hal_default_knots(
+      num_knots = hal_num_knots(
         MONOTONIC_HAL_MAX_DEGREE,
         hyperparameters[["smoothness_orders"]]
       ),

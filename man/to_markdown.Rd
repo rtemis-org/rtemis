@@ -16,7 +16,7 @@ object.}
 Character scalar ending in a newline.
 }
 \description{
-Render a writeup, review or AI review as Markdown, the text \link{write_text}
+Render a writeup, review, or AI review as Markdown, the text \link{write_text}
 writes to a file and rtemislive displays. Top-level sections are \verb{##}
 headings, so the text can be placed under a title of the reader's choosing.
 }

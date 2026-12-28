@@ -55,6 +55,7 @@ method(train_, TabNetHyperparameters) <- function(
     verbosity = verbosity - 1L
   )
   x <- prp@preprocessed
+  check_standardized(x, hyperparameters@algorithm)
 
   # Train ----
   # TabNet expects standardized (centered and scaled) numeric predictors, and

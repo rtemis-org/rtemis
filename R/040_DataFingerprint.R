@@ -528,7 +528,7 @@ data_fingerprint <- function(
   if (!is.data.frame(x)) {
     x <- as.data.frame(x)
   }
-  tbl <- arrow::as_arrow_table(x)
+  tbl <- arrow::as_arrow_table(split_survival_columns(x))
   # arrow stores R attributes and class under the schema metadata key "r" so it
   # can round-trip data.table/tibble-ness. That metadata differs between a
   # data.frame and a data.table holding identical data, so it is cleared and

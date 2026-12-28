@@ -15,7 +15,7 @@ sample whose metrics to return. Required for \code{Supervised} and
 \code{SupervisedRes} objects.}
 
 \item{calibrated}{Logical: If TRUE, return the metrics of the calibrated
-predictions of a calibrated classifier.}
+predictions of a calibrated model.}
 }
 \value{
 \code{Metrics} object for a \code{Supervised} model; \code{MetricsRes} object for a
@@ -32,7 +32,7 @@ A \code{Supervised} model stores metrics for the training sample, and for the
 validation and test samples when \link{train} received \code{dat_validation} and
 \code{dat_test}. A \code{SupervisedRes} model stores per-resample metrics for the
 training and test samples of each outer resample, with their mean and
-standard deviation. A calibrated classifier also stores the metrics of its
+standard deviation. A calibrated model also stores the metrics of its
 calibrated predictions, selected with \code{calibrated = TRUE}.
 
 A \code{Clustering} or \code{Decomposition} stores metrics for the data it was fitted

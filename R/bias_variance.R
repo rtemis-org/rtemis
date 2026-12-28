@@ -39,7 +39,7 @@ make_bias_variance_runner <- function(
       execution_config = execution_config,
       verbosity = 0L
     )
-    as.numeric(predict(model, features))
+    as.numeric(predict_each_case(model, features, "`dat_test`"))
   }
 } # /rtemis::make_bias_variance_runner
 
@@ -101,6 +101,8 @@ make_bias_variance_runner <- function(
 #' @param hyperparameters `Hyperparameters` object: Must be fixed, not a search
 #' space -- this measures one model, not a tuning run.
 #' @param dat_test Optional tabular data: Test set. NULL holds one out of `x`.
+#' Its predictors must have no missing values for an algorithm that takes none
+#' in training.
 #' @param true_values Optional Numeric vector: The true function at the test
 #' cases, in their order. Regression: `f(x)`. Classification: the probability of
 #' the positive class. NULL measures bias against the observed outcome, which
@@ -169,6 +171,7 @@ bias_variance <- function(
   }
   check_supervised(x = x, verbosity = verbosity)
   type <- supervised_type(x)
+  check_task_supported(type, "bias_variance")
   if (type == "Classification" && nlevels(outcome(x)) > 2L) {
     rtemis.core::abort(
       "bias_variance() does not support multiclass classification: 0-1 loss does not decompose additively.",
@@ -213,6 +216,13 @@ bias_variance <- function(
     x <- x[held_out, , drop = FALSE]
   }
   test_features <- features(dat_test)
+  # Bias and variance average over the predictions of every test case.
+  check_complete_predictors(
+    test_features,
+    hyperparameters@algorithm,
+    type,
+    "`dat_test`"
+  )
   reference <- if (is.null(true_values)) {
     if (verbosity > 0L) {
       info(

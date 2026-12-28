@@ -21,8 +21,9 @@
 #' By convention, the last column of the data is the outcome variable, and all other columns are
 #' predictors. Convenience function [set_outcome] can be used to move a specified column to the
 #' end of the data.
-#' Regression and Classification is performed using `train()`, which preprocesses, trains,
-#' tunes, and tests models on multiple resamples.
+#' Regression, classification, and survival models are trained with `train()`, which preprocesses,
+#' trains, tunes, and tests models on multiple resamples. A survival outcome combines a time and an
+#' event column: see [set_survival_outcome].
 #' Use [available_supervised] to get a list of available algorithms
 #'
 #' @section Classification:

@@ -22,7 +22,7 @@
 #'
 #' @author EDG
 #' @noRd
-SuperConfig <- new_class(
+SuperConfig <- schema_class(
   name = "SuperConfig",
   package = "rtemis",
   abstract = TRUE,
@@ -33,12 +33,14 @@ SuperConfig <- new_class(
       # arranged by `set_outcome()`. Left NULL, the convention applies; named,
       # `train()` arranges the frame and the record states what was predicted
       # from what.
-      outcome = prop_string(
-        NULL,
+      # A survival outcome is two columns of a file, named by an object.
+      outcome = prop_union(
+        list(prop_string(), prop_object(SurvivalOutcomeConfig)),
         nullable = TRUE,
         description = paste0(
-          "Name of the outcome column. Unset follows rtemis's convention, the last ",
-          "column."
+          "Name of the outcome column, or for a survival outcome an object ",
+          "naming its time and event columns. Unset follows rtemis's ",
+          "convention, the last column."
         )
       ),
       features = prop_string(
@@ -121,6 +123,37 @@ SuperConfig <- new_class(
         description = "Verbosity level."
       )
     ))
+  ),
+  # A column of the outcome has no second role in the run, and a survival
+  # outcome has no levels to choose a positive one from.
+  rules = list(
+    DisjointStrings(
+      id = "superconfig.outcome.weights",
+      left = "outcome",
+      right = "weights",
+      message = "weights must not name the outcome column."
+    ),
+    DisjointStrings(
+      id = "superconfig.survival.weights",
+      left = "outcome",
+      left_members = c("time", "event"),
+      right = "weights",
+      message = "weights must not name the time or event column of the survival outcome."
+    ),
+    DisjointStrings(
+      id = "superconfig.survival.features",
+      left = "outcome",
+      left_members = c("time", "event"),
+      right = "features",
+      message = "features must not list the time or event column of the survival outcome."
+    ),
+    ForbidWithAlternative(
+      id = "superconfig.survival.positive-class",
+      property = "positive_class",
+      union = "outcome",
+      alternative = 2L,
+      message = "positive_class must be unset for a survival outcome; it applies to binary classification."
+    )
   )
 ) # /rtemis::SuperConfig
 
@@ -193,7 +226,8 @@ SuperConfigPaths <- schema_class(
     ),
     record_metrics = c(
       "rtemis::RegressionMetrics",
-      "rtemis::ClassificationMetrics"
+      "rtemis::ClassificationMetrics",
+      "rtemis::SurvivalMetrics"
     ),
     record_metrics_shape = "samples"
   )
@@ -253,8 +287,9 @@ method(print, SuperConfigPaths) <- function(x, output_type = NULL, ...) {
 #' A delimited file carries no type information, so this is what decides whether
 #' a column of labels is a categorical predictor or an unusable string one.
 #' Applied to all three datasets.
-#' @param outcome Optional Character: Name of the outcome column; `NULL` for
-#' rtemis's convention, the last column.
+#' @param outcome Optional Character or `SurvivalOutcomeConfig`: Name of the
+#' outcome column, or for a survival outcome the output of
+#' [setup_SurvivalOutcome]; `NULL` for rtemis's convention, the last column.
 #' @param features Optional Character vector: Names of the predictor columns;
 #' `NULL` for every column except the outcome.
 #' @param weights Optional Character: Column name in training data to use as observation weights.
@@ -466,7 +501,11 @@ setup_SuperConfig <- function(
     dat_training_path = x[["dat_training_path"]],
     dat_validation_path = x[["dat_validation_path"]],
     dat_test_path = x[["dat_test_path"]],
-    outcome = iflengthy(x[["outcome"]]),
+    outcome = if (is.list(x[["outcome"]])) {
+      .list_to_SurvivalOutcomeConfig(x[["outcome"]])
+    } else {
+      iflengthy(x[["outcome"]])
+    },
     features = iflengthy(x[["features"]]),
     weights = x[["weights"]],
     positive_class = iflengthy(x[["positive_class"]]),
@@ -593,8 +632,9 @@ method(print, SuperConfigTabular) <- function(x, output_type = NULL, ...) {
 #'
 #' @param dat_training data.frame or data.table. Training data.
 #' @param dat_validation data.frame, data.table, or `NULL`.
-#' @param outcome Optional Character: Name of the outcome column; `NULL`
-#' for rtemis's convention, the last column.
+#' @param outcome Optional Character or `SurvivalOutcomeConfig`: Name of the
+#' outcome column, or for a survival outcome the output of
+#' [setup_SurvivalOutcome]; `NULL` for rtemis's convention, the last column.
 #' @param features Optional Character vector: Names of the predictor
 #' columns; `NULL` for every column except the outcome.
 #' @param dat_test data.frame, data.table, or `NULL`.

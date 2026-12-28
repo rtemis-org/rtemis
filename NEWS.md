@@ -1,3 +1,44 @@
+# rtemis 1.4.6
+
+- `train()` supports right-censored survival outcomes. `set_survival_outcome()` combines a time and an event column into the outcome, and `survival_outcome()` builds that column; `survival_time()` and `survival_event()` read its two parts.
+- `predict()` on a survival model returns a `SurvivalPrediction` with a risk score, a median time to event, and survival probabilities at `times`; printing it states how the algorithm obtained each part.
+- GLMNET, CART, and Ranger train survival models. `setup_AFT()` adds accelerated failure time models through 'survival', which predict the time to event directly.
+- `setup_XGBoost()` adds XGBoost for classification, regression, and survival, the last as an accelerated failure time model.
+- `survival_metrics()` returns the integrated Brier score and the concordance of a survival prediction.
+- `survival_table()` returns the observed and the predicted survival of risk groups of a survival model, and `plot_survival()` draws them.
+- `calibration_table()` compares predicted event probabilities with observed proportions by bin, for classification and survival models.
+- The `outcome` of `setup_SuperConfig()` and `setup_SuperConfigLive()` takes the output of `setup_SurvivalOutcome()`, which names the time and event columns.
+- A config is refused when `weights` names the outcome column, when `features` or `weights` names a column of a survival outcome, or when `positive_class` is set for one.
+- `predict()` refuses a predictor whose type (numeric or factor) differs from the training data, for every algorithm: text for a numeric column or for a factor is an error that names the column.
+- `train()` refuses a `dat_validation` or `dat_test` whose predictors differ from the training data in name, order, or type.
+- GLMNET reads a factor in new data by its labels, whatever the order of its levels, refuses a label absent from training, and returns `NA` for a case with a missing predictor in a regression or classification.
+- An algorithm that takes no missing values in training refuses a `dat_validation` or `dat_test` with missing predictors.
+- `predict()` refuses missing predictors for an algorithm that takes none in training. GAM, GLM, GLMNET, and GLMTree return `NA` for the case in a regression or classification.
+- `conformal()`, `explain()`, and `bias_variance()` refuse cases with missing predictors for every algorithm that takes none in training.
+- `conformal()` refuses a calibration case without an outcome or a prediction.
+- `train()` refuses a constant numeric predictor for MLP and TabNet, which standardize it, and names the column.
+- `train()` refuses a predictor of class `integer64`, which backends read as other numbers.
+- `predict()` on a Ranger or BART model reports the cases whose factor level is absent from training, as one-hot encoding does.
+- `get_predictions(calibrated = TRUE)` returns the calibrated predictions of a resampled classification, and its calibrated confusion matrices are counted from them.
+- `calibrate()` takes the calibration cases as a data set, `calibration`, and predicts them itself. `predicted_probabilities` with `true_labels` remains for binary classification.
+- `calibrate()` supports survival models: it fits a survival model, `setup_AFT()` by default, on the risk scores of the calibration cases.
+- `setup_LogisticCalibration()` adds a calibrator of a binary classification that fits a shift and a slope on the log-odds of the predicted probability.
+- `calibrate()` uses logistic calibration by default for a classification with fewer than 1,000 calibration cases, and isotonic regression from 1,000 on.
+- GLMNET with a given `lambda` is fitted along a path of larger penalties where the direct fit does not converge, and raises an error where the path does not converge either.
+- `train()`, `preprocess()`, and `dt_set_one_hot()` refuse a factor whose expanded columns share a name with another predictor, such as a factor `x1` with a level `0` beside `x10`.
+- `calibrate()` refuses the training set of the model, a calibrated model, an outcome with more than two classes, calibration cases of one class or without an event, labels with other levels than the training outcome or of another length than the probabilities, a calibrator with `ifw = TRUE`, and unknown arguments.
+- A classification calibrated on its own test set has no calibrated test results, since those cases cannot assess the calibrator.
+- Calibrated metrics of a resampled classification are computed once per outer resample, over the cases its uncalibrated metrics describe.
+- A calibrated model states the number of its calibration cases, and `to_json()` adds their fingerprint and whether they are the test set.
+- `explain()` with KernelSHAP explains a model with one predictor.
+- `conformal()` refuses `calibration` cases that the probability calibrator was fitted on.
+- `predict()` works in a new session for a model read from a file, for every algorithm. A BART model saved by an earlier version has to be trained again.
+- `writeup()` writes lists of three or more items with a serial comma.
+- `describe()` on a list of models ranks them in the direction of the metric: the lowest value first for an error such as `mse`.
+- `setup_HAL()` and `setup_MonotonicHAL()` state the default number of knots, 50 for the first degree or 200 with `smoothness_orders = 0`, so that a model is the same with every build of 'hal9001'.
+- 'survival' is imported.
+- The record of a run trained from a config states the `outcome`, `features`, and `weights` columns the config names.
+
 # rtemis 1.4.5
 
 - The nodes of a `SupervisedSession` take the status `"running"`, `"completed"`, `"failed"`, or `"aborted"`, the vocabulary of R8 and rtemis.core, and `session_timeline()` marks a failed or aborted node in the column `incomplete`.

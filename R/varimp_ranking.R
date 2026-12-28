@@ -1,7 +1,6 @@
 # varimp_ranking.R
 # ::rtemis::
 # 2026- EDG rtemis.org
-# spec: rtemis/varimp-ranking
 
 # %% varimp_ranking ----
 #' Rank a Model's Variable Importance

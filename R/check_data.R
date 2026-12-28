@@ -410,3 +410,52 @@ method(to_html, CheckData) <- function(
     )
   )
 } # /rtemis::to_html.CheckData
+
+
+# %% check_expanded_names ----
+#' Check the column names of predictors whose factors are expanded
+#'
+#' An expanded factor contributes columns named for the factor and its levels,
+#' and such a name can be that of another predictor: a factor `x1` with a level
+#' "0" and a numeric `x10`. Coefficients, importance, and contributions are read
+#' by name, so the two columns would be one.
+#'
+#' @param names Character: Column names after the expansion.
+#'
+#' @return `names`, invisibly.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+check_expanded_names <- function(names) {
+  repeated <- unique(names[duplicated(names)])
+  if (length(repeated) > 0L) {
+    rtemis.core::abort(
+      "The predictors must have distinct column names after each factor is ",
+      "expanded to columns named for the factor and its levels; more than one ",
+      "column was named ",
+      toString(paste0("`", repeated, "`")),
+      ".\nRename the predictor of that name, or the factor.",
+      class = c("rtemis_value_error", "rtemis_input_error")
+    )
+  }
+  invisible(names)
+} # /rtemis::check_expanded_names
+
+
+# %% check_model_matrix_names ----
+#' Check the column names of the design matrix a formula interface builds
+#'
+#' @param x tabular data: Predictors.
+#'
+#' @return NULL, invisibly.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+check_model_matrix_names <- function(x) {
+  # The names depend on the levels alone, so one case is enough.
+  one_case <- as.data.frame(x)[1L, , drop = FALSE]
+  check_expanded_names(colnames(stats::model.matrix(~., one_case)))
+  invisible(NULL)
+} # /rtemis::check_model_matrix_names

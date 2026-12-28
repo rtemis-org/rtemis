@@ -14,7 +14,8 @@ by construction, so the schema check is skipped for it.}
 \item{data}{Optional tabular data: The dataset the config would run on. NULL
 checks the schema only.}
 
-\item{outcome}{Optional Character: Name of the outcome column in \code{data}.
+\item{outcome}{Optional Character or \code{SurvivalOutcomeConfig}: Name of the
+outcome column in \code{data}, or the output of \link{setup_SurvivalOutcome}.
 NULL takes rtemis's convention, the last column -- but only for a config
 that designates an outcome at all; a decomposition or clustering config has
 no outcome and every column is a feature.}

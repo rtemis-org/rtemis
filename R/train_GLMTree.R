@@ -214,6 +214,7 @@ method(predict_super, class_lmtree) <- function(
   execution_config = NULL,
   verbosity = 0L
 ) {
+  check_dependencies("partykit")
   as.numeric(stats::predict(
     model,
     newdata = as.data.frame(newdata),
@@ -246,6 +247,7 @@ method(predict_super, class_glmtree) <- function(
   execution_config = NULL,
   verbosity = 0L
 ) {
+  check_dependencies("partykit")
   as.numeric(stats::predict(
     model,
     newdata = as.data.frame(newdata),

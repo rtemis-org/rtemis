@@ -142,13 +142,18 @@ one_fit <- list(
   LinearSVM = function() setup_LinearSVM(),
   RadialSVM = function() setup_RadialSVM(),
   SPLS = function() setup_SPLS(k = 2L, eta = 0.3),
-  TabNet = function() setup_TabNet(epochs = 3L, learn_rate = .01)
+  TabNet = function() setup_TabNet(epochs = 3L, learn_rate = .01),
+  XGBoost = function() setup_XGBoost(force_nrounds = 20L)
 )
 # Isotonic fits one feature; NNLS takes numeric features only.
 one_fit_features <- list(Isotonic = "V3", NNLS = paste0("V", 1:5))
+# These predict without the package that fits them.
+one_fit_no_backend <- c("GLM", "Isotonic", "NNLS")
 
 test_that("one fit is declared for every supervised algorithm", {
-  expect_setequal(names(one_fit), supervised_algorithms[["name"]])
+  # `test_Survival.R` fits the algorithms that perform survival only.
+  traits <- .supervised_algorithms()
+  expect_setequal(names(one_fit), traits[["name"]][traits[["regression"]]])
 })
 
 for (algorithm in names(one_fit)) {
@@ -173,10 +178,21 @@ for (algorithm in names(one_fit)) {
       verbosity = 0L
     )
     expect_s7_class(mod, Regression)
-    expect_equal(
-      predict(mod, features(test), verbosity = 0L),
-      mod@predicted_test
+    # A session that reads the model from a file has not loaded the backend, and
+    # `predict()` finds its method only once it is loaded.
+    loaded <- character()
+    with_mocked_bindings(
+      predicted <- predict(mod, features(test), verbosity = 0L),
+      check_dependencies = function(...) {
+        loaded <<- c(loaded, ...)
+        rtemis.core::check_dependencies(...)
+      }
     )
+    expect_equal(predicted, mod@predicted_test)
+    # The last backend predicts: LightRuleFit's rules come from the first.
+    if (!algorithm %in% one_fit_no_backend) {
+      expect_true(all(utils::tail(backends, 1L) %in% loaded))
+    }
   })
 }
 
@@ -1719,6 +1735,54 @@ test_that("train() LightGBM Multiclass Classification succeeds", {
   expect_s7_class(modt_c3_lightgbm, Classification)
 })
 
+## {XGBoost}[train]<Regression> ----
+test_that("train() XGBoost Regression succeeds", {
+  skip_if_not_installed("xgboost")
+  model <- train(
+    x = datr_train,
+    dat_test = datr_test,
+    hyperparameters = setup_XGBoost(force_nrounds = 50L),
+    execution_config = setup_SerialExecution()
+  )
+  expect_s7_class(model, Regression)
+})
+
+## {XGBoost}[train]<RegressionRes> Autotune nrounds ----
+test_that("train() Res XGBoost Regression with autotune nrounds succeeds", {
+  skip_if_not_installed("xgboost")
+  model <- train(
+    x = datr_train,
+    hyperparameters = setup_XGBoost(max_nrounds = 10L),
+    outer_resampling_config = setup_KFold(n_resamples = N_RESAMPLES),
+    execution_config = setup_SerialExecution()
+  )
+  expect_s7_class(model, RegressionRes)
+})
+
+## {XGBoost}[train]<Classification> ----
+test_that("train() XGBoost Classification succeeds", {
+  skip_if_not_installed("xgboost")
+  model <- train(
+    x = datc2_train,
+    dat_test = datc2_test,
+    hyperparameters = setup_XGBoost(force_nrounds = 20L),
+    execution_config = setup_SerialExecution()
+  )
+  expect_s7_class(model, Classification)
+})
+
+## {XGBoost}[train]<Classification> Multiclass ----
+test_that("train() XGBoost Multiclass Classification succeeds", {
+  skip_if_not_installed("xgboost")
+  model <- train(
+    x = datc3_train,
+    dat_test = datc3_test,
+    hyperparameters = setup_XGBoost(force_nrounds = 20L),
+    execution_config = setup_SerialExecution()
+  )
+  expect_s7_class(model, Classification)
+})
+
 ## {LightRuleFit}[train]<Regression> ----
 mod_r_lightrlft_l1l2 <- train(
   x = datr_train,
@@ -1820,6 +1884,21 @@ if (torch_available()) {
   })
 }
 
+## {TabNet}[train]<Regression> /\\Error constant predictor ----
+test_that("train() TabNet names a constant predictor", {
+  skip_if_not(torch_available())
+  constant <- data.frame(k = 1, datr_train)
+  expect_error(
+    train(
+      constant,
+      hyperparameters = setup_TabNet(epochs = 1L),
+      verbosity = 0L
+    ),
+    "`k` is constant",
+    class = "rtemis_value_error"
+  )
+})
+
 ## {TabNet}[train]<Classification> ----
 if (torch_available()) {
   mod_c_tabnet <- train(
@@ -1863,6 +1942,20 @@ dat <- data.frame(x, y)
 cmod_iso <- train(dat, hyperparameters = setup_Isotonic())
 test_that("train() Isotonic Classification succeeds", {
   expect_s7_class(cmod_iso, Classification)
+})
+
+# --- LogisticCalibration ----------------------------------------------------------------------------
+## {LogisticCalibration}[train]<Classification> ----
+mod_c_logcal <- train(
+  data.frame(p = plogis(dat[["x"]]), y = dat[["y"]]),
+  hyperparameters = setup_LogisticCalibration(),
+  verbosity = 0L
+)
+test_that("train() LogisticCalibration Classification succeeds", {
+  expect_s7_class(mod_c_logcal, Classification)
+  # The second level is the positive class.
+  p <- positive_prob(mod_c_logcal@predicted_prob_training)
+  expect_gt(mean(p[dat[["y"]] == "b"]), mean(p[dat[["y"]] == "a"]))
 })
 
 # --- Ranger ---------------------------------------------------------------------------------------
@@ -2939,24 +3032,48 @@ if (mlp_installed) {
 
   ## {MLP}[predict]<Regression> /\\Error missing values ----
   test_that("predict() MLP names the features holding missing values", {
-    # Both kinds, and the categorical one is why this is tested: the
-    # preprocessor codes NA as NA by design, so an unchecked NA index reaches
-    # nn_embedding as an out-of-range lookup and libtorch reports it with a
-    # C++ trace naming no column.
+    # Both kinds: the internal preprocessor codes a missing category as NA, an
+    # index that libtorch reports with a C++ trace naming no column.
     newdata_numeric <- features(datr_test)
     newdata_numeric[["V1"]][1L] <- NA
     expect_error(
       predict(mod_r_mlp, newdata_numeric),
-      "'V1'",
-      class = "rtemis_value_error"
+      "`V1` has some",
+      class = "rtemis_missing_data"
     )
     newdata_factor <- features(datr_test)
     newdata_factor[["g"]][1L] <- NA
     expect_error(
       predict(mod_r_mlp, newdata_factor),
-      "'g'",
-      class = "rtemis_value_error"
+      "`g` has some",
+      class = "rtemis_missing_data"
     )
+  })
+
+  ## {MLP}[train]<Regression> /\\Error constant predictor ----
+  test_that("train() MLP names a constant predictor", {
+    # Standardizing it gives NaN, on which a fit completes and predicts NaN.
+    datr_constant <- data.frame(k = 1, datr_train)
+    fit <- function(...) {
+      train(
+        datr_constant,
+        hyperparameters = setup_MLP(
+          hidden_units = c(8L),
+          max_epochs = 2L,
+          batch_size = 64L,
+          seed = 2025L
+        ),
+        verbosity = 0L,
+        ...
+      )
+    }
+    expect_error(fit(), "`k` is constant", class = "rtemis_value_error")
+    mod <- fit(
+      preprocessor_config = setup_SupervisedPreprocessor(
+        remove_constants = TRUE
+      )
+    )
+    expect_false(anyNA(predict(mod, features(datr_constant))))
   })
 
   ## {MLP}[train]<Regression> All features categorical ----
@@ -3517,6 +3634,38 @@ test_that("se() BART Regression returns one standard error per case", {
   expect_type(se_bart, "double")
   expect_length(se_bart, nrow(datr_test))
   expect_true(all(se_bart > 0))
+})
+
+## {BART}[predict]<Regression> Read from a file ----
+# Unserializing sets the external pointers of the trees to null, as reading a
+# file or receiving the model from a worker does.
+test_that("a BART model read from a file predicts as the original does", {
+  skip_if_not_installed("stochtree")
+  for (model in list(mod_r_bart, mod_c_bart)) {
+    newdata <- features(
+      if (model@type == "Regression") datr_test else datc2_test
+    )
+    reread <- unserialize(serialize(model, NULL))
+    expect_identical(
+      get("forest_container_ptr", reread@model[["mean_forests"]]),
+      methods::new("externalptr")
+    )
+    expect_identical(predict(reread, newdata), predict(model, newdata))
+    # The trees are restored once for the session.
+    reread@model[["rtemis_state"]] <- NULL
+    expect_identical(predict(reread, newdata), predict(model, newdata))
+  }
+  reread <- unserialize(serialize(mod_r_bart, NULL))
+  expect_identical(
+    se(reread, features(datr_test)),
+    se(mod_r_bart, features(datr_test))
+  )
+  reread <- unserialize(serialize(mod_r_bart, NULL))
+  reread@model[["rtemis_state"]] <- NULL
+  expect_error(
+    predict(reread, features(datr_test)),
+    "must hold a copy of its trees"
+  )
 })
 
 ## {BART}[varimp]<Regression> ----
@@ -4264,13 +4413,10 @@ test_that("predict() ClassificationRes gives binary and multiclass one shape", {
 # --- Calibration ----------------------------------------------------------------------------------
 ## {LightRF}[calibrate]<Classification> ----
 # Calibrate mod_c_lightrf trained above
-model <- mod_c_lightrf
-predicted_probabilities <- model[["predicted_prob_training"]]
-true_labels <- model[["y_training"]]
 mod_c_lightrf_cal <- calibrate(
   mod_c_lightrf,
-  predicted_probabilities = mod_c_lightrf[["predicted_prob_training"]],
-  true_labels = mod_c_lightrf[["y_training"]]
+  predicted_probabilities = mod_c_lightrf[["predicted_prob_test"]],
+  true_labels = mod_c_lightrf[["y_test"]]
 )
 test_that("calibrate() succeeds on Classification", {
   expect_s7_class(mod_c_lightrf_cal, CalibratedClassification)
@@ -4281,8 +4427,13 @@ newdata <- features(datc2_test)
 predicted_prob_test_cal <- predict(mod_c_lightrf_cal, newdata = newdata)
 test_that("predict() CalibratedClassification succeeds", {
   expect_identical(
-    mod_c_lightrf_cal@predicted_prob_test_calibrated,
-    predicted_prob_test_cal
+    predicted_prob_test_cal,
+    predict(
+      mod_c_lightrf_cal@calibration_model,
+      data.frame(
+        predicted_probabilities = mod_c_lightrf@predicted_prob_test[, 1L]
+      )
+    )
   )
 })
 
@@ -5530,7 +5681,7 @@ test_that("a meta learner's record carries one block per library entry", {
   #
   # `record()` rather than `outdir`: writing a record validates it against the
   # *published* schemas, which will not know these algorithms until they are
-  # published (`spec: rtemis/superlearner`, step 9).
+  # published.
   payload <- record(mod_r_sl)[["hyperparameters"]]
   # Every property the leaf schema declares, inherited ones included: these come
   # from three different levels of the class hierarchy.
@@ -5588,11 +5739,8 @@ test_that("a meta learner's record carries one block per library entry", {
 # the convention `references/testing.md` sets, so a block that does not follow
 # it is invisible here -- which is the cost of the convention being the index.
 #
-# `surv` is deliberately not read. It does not mean what `class` and `reg` mean:
-# those say what *rtemis* does with an outcome, and `supervised_type()` resolves
-# only Classification and Regression, so no survival run exists to test. The
-# column says what the *backend* can do. When survival lands, `surv` joins the
-# claims below in the same edit that gives `supervised_type()` a third answer.
+# Survival is absent here: `test_Survival.R` iterates over the algorithms that
+# declare it.
 test_that("every algorithm is tested on every outcome type it supports", {
   src <- readLines(test_path("test_Supervised.R"))
   headers <- grep("## \\{[A-Za-z0-9]+\\}\\[train\\]<", src, value = TRUE)
@@ -5604,8 +5752,12 @@ test_that("every algorithm is tested on every outcome type it supports", {
   for (i in seq_len(NROW(supervised_algorithms))) {
     name <- supervised_algorithms[["name"]][[i]]
     claims <- c(
-      Regression = isTRUE(as.logical(supervised_algorithms[["reg"]][[i]])),
-      Classification = isTRUE(as.logical(supervised_algorithms[["class"]][[i]]))
+      Regression = isTRUE(as.logical(supervised_algorithms[["regression"]][[
+        i
+      ]])),
+      Classification = isTRUE(as.logical(supervised_algorithms[[
+        "classification"
+      ]][[i]]))
     )
     for (block in names(claims)[claims]) {
       if (!tested(name, block)) {

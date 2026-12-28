@@ -436,7 +436,7 @@ test_that("unrecorded information is listed", {
   )))
 })
 
-test_that("internal selection is described for GLMNET, LightGBM, HAL and LINAD", {
+test_that("internal selection is described for GLMNET, LightGBM, XGBoost, HAL, and LINAD", {
   ctx <- list(
     tuner = .mod_bin@tuner,
     space_root = "tuner.hyperparameters",
@@ -469,6 +469,17 @@ test_that("internal selection is described for GLMNET, LightGBM, HAL and LINAD",
     out[["tuning"]],
     "without early stopping, which DART boosting does not support",
     fixed = TRUE
+  )
+  out <- writeup_selection(setup_XGBoost(), ctx, w)
+  expect_match(
+    out[["tuning"]],
+    "early stopping on the inner validation cases",
+    fixed = TRUE
+  )
+  expect_identical(out[["collected"]], "nrounds")
+  expect_identical(
+    writeup_selection(setup_XGBoost(force_nrounds = 10L), ctx, w),
+    list()
   )
   expect_match(
     writeup_selection(setup_HAL(), ctx, w)[["model"]],

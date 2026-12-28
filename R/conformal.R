@@ -4,7 +4,7 @@
 
 # Description
 # `conformal()` methods and the arithmetic behind them. The classes they build
-# live in `R/260_PredictionRegion.R`; design: `spec: rtemis/conformal`.
+# live in `R/260_PredictionRegion.R`.
 #
 # Every construction here reduces to the same two steps: score the calibration
 # cases, then admit the outcomes whose score would not stand out among them.
@@ -64,6 +64,34 @@ check_conformal_n <- function(n, alpha) {
 } # /rtemis::check_conformal_n
 
 
+# %% check_conformal_scores ----
+#' Require a nonconformity score for each calibration case
+#'
+#' Sorting drops a missing score, while the order statistic counts the case, so
+#' the threshold would be that of another miscoverage rate.
+#'
+#' @param scores Numeric: Calibration nonconformity scores.
+#'
+#' @return NULL, invisibly.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+check_conformal_scores <- function(scores) {
+  if (anyNA(scores)) {
+    rtemis.core::abort(
+      "Each calibration case must have an outcome and a prediction; ",
+      sum(is.na(scores)),
+      " of ",
+      length(scores),
+      " lack one.\nRemove the incomplete cases.",
+      class = c("rtemis_missing_data", "rtemis_data_error")
+    )
+  }
+  invisible(NULL)
+} # /rtemis::check_conformal_scores
+
+
 # %% conformal_quantile ----
 #' The calibrated threshold for a split construction
 #'
@@ -76,6 +104,7 @@ check_conformal_n <- function(n, alpha) {
 #' @keywords internal
 #' @noRd
 conformal_quantile <- function(scores, alpha) {
+  check_conformal_scores(scores)
   n <- length(scores)
   check_conformal_n(n, alpha)
   k <- conformal_order(n, alpha)
@@ -227,7 +256,7 @@ lac_scores <- function(prob, y_idx) {
 #' exactly 1; a model erring on more than `alpha` of its cases then puts the
 #' threshold at 1 and every set holds every label. Drawing `u` uniformly, one
 #' value per case, spreads that mass over `[cumulative-above, cumulative-total]`
-#' and recovers sets that discriminate (Romano, Sesia and Candes, 2020). The
+#' and recovers sets that discriminate (Romano, Sesia, and Candes, 2020). The
 #' draw is seeded from the config, so a region is still reproducible from what
 #' it records.
 #'
@@ -422,10 +451,11 @@ conformal_calibration_predictions <- function(
   if (!is.null(calibration)) {
     check_inherits(calibration, "data.frame")
     y <- outcome(calibration)
-    predicted <- predict(
+    check_conformal_calibrator(x, y, "the cases of `calibration`")
+    predicted <- predict_each_case(
       x,
-      newdata = as.data.frame(features(calibration)),
-      verbosity = 0L
+      as.data.frame(features(calibration)),
+      "`calibration`"
     )
     if (classification) {
       predicted <- full_prob_matrix(
@@ -448,7 +478,7 @@ conformal_calibration_predictions <- function(
     ))
   }
 
-  check_conformal_stored_split(x)
+  check_conformal_calibrator(x, x@y_test, "this model's test split")
   stored <- if (classification) x@predicted_prob_test else x@predicted_test
   if (is.null(x@y_test) || is.null(stored)) {
     rtemis.core::abort(
@@ -478,47 +508,43 @@ conformal_calibration_predictions <- function(
 } # /rtemis::conformal_calibration_predictions
 
 
-# %% check_conformal_stored_split ----
-#' Refuse a stored test split that already calibrated something else
+# %% check_conformal_calibrator ----
+#' Refuse calibration cases that already fitted a probability calibrator
 #'
-#' `calibrate()` takes the probabilities to fit the calibration map on as an
-#' argument, and `@predicted_prob_test` is a common choice. Where it was handed
-#' exactly that, the test split fitted the probability calibrator and
-#' is not exchangeable with a fresh case, so conformalizing on it would return
-#' an interval whose guarantee does not hold.
+#' The cases that `calibrate()` fitted the calibrator on are not exchangeable
+#' with a fresh case, so conformalizing on them returns a region whose guarantee
+#' does not hold.
 #'
-#' Compared on the outcomes: the calibration map's
-#' training frame holds transformed scores, but its outcome column is the test
-#' split's labels unchanged.
+#' Compared on the outcomes, which the calibrator's training set holds
+#' unchanged: the rest of its training set is the model's scores.
 #'
 #' @param x `Supervised` object.
+#' @param y Vector or factor: Outcomes of the calibration cases.
+#' @param cases Character: What the calibration cases are, for the message.
 #'
 #' @return `x`, invisibly.
 #'
 #' @author EDG
 #' @keywords internal
 #' @noRd
-check_conformal_stored_split <- function(x) {
-  if (!S7_inherits(x, CalibratedClassification)) {
-    return(invisible(x))
-  }
-  fitted_on <- x@calibration_model@y_training
+check_conformal_calibrator <- function(x, y, cases) {
   if (
-    !is.null(x@y_test) &&
-      length(fitted_on) == length(x@y_test) &&
-      identical(as.character(fitted_on), as.character(x@y_test))
+    S7_inherits(x, CalibratedClassification) &&
+      same_outcomes(x@calibration_model@y_training, y)
   ) {
     rtemis.core::abort(
-      "The probability calibrator was fitted on this model's test split, so ",
-      "that split cannot also calibrate a conformal region: using it twice ",
-      "breaks exchangeability and voids the coverage guarantee silently.\n",
+      "The probability calibrator was fitted on ",
+      cases,
+      ", so these cases cannot also calibrate a conformal region: using them ",
+      "twice breaks exchangeability and voids the coverage guarantee ",
+      "silently.\n",
       "Pass `calibration` naming data neither the model nor the calibrator ",
       "has seen.",
       class = c("rtemis_value_error", "rtemis_input_error")
     )
   }
   invisible(x)
-} # /rtemis::check_conformal_stored_split
+} # /rtemis::check_conformal_calibrator
 
 
 # %% conformal.Supervised ----
@@ -548,6 +574,7 @@ method(conformal, Supervised) <- function(
   verbosity = 1L,
   ...
 ) {
+  check_task_supported(x@type, "conformal")
   check_inherits(newdata, "data.frame")
   config <- conformal_config_for(config, setup_SplitConformal())
 
@@ -576,7 +603,7 @@ method(conformal, Supervised) <- function(
     verbosity = verbosity
   )
   score <- conformal_score_for(config@score, x@type)
-  predicted <- predict(x, newdata = newdata, verbosity = 0L)
+  predicted <- predict_each_case(x, newdata, "`newdata`")
 
   region_args <- list(
     algorithm = x@algorithm,
@@ -695,7 +722,8 @@ conformal_cqr <- function(x, newdata, calibration, config, verbosity = 1L) {
   calibration_q <- supervised_quantiles(
     x,
     as.data.frame(features(calibration)),
-    quantiles
+    quantiles,
+    "`calibration`"
   )
   msg(
     "Calibrating on ",
@@ -709,7 +737,7 @@ conformal_cqr <- function(x, newdata, calibration, config, verbosity = 1L) {
   scores <- pmax(calibration_q[, 1L] - y, y - calibration_q[, 2L])
   q <- conformal_quantile(scores, config@alpha)
 
-  newdata_q <- supervised_quantiles(x, newdata, quantiles)
+  newdata_q <- supervised_quantiles(x, newdata, quantiles, "`newdata`")
   lower <- newdata_q[, 1L] - q
   upper <- newdata_q[, 2L] + q
   # `q` is negative when the model's band already over-covers, and CQR narrows
@@ -752,6 +780,60 @@ conformal_cqr <- function(x, newdata, calibration, config, verbosity = 1L) {
 } # /rtemis::conformal_cqr
 
 
+# %% predict_each_case ----
+#' Predict, requiring a prediction for each case
+#'
+#' A conformal threshold and the bounds of a case rest on a prediction for each
+#' case. An algorithm that takes no missing predictor refuses an incomplete case
+#' before it is predicted. A `ConditionalSuperLearner` takes them where its
+#' experts do, and an expert that does not returns `NA` for the cases routed to
+#' it.
+#'
+#' @param x `Supervised` object.
+#' @param newdata tabular data: Cases to predict.
+#' @param where Character: The data in the message, such as `"`newdata`"`.
+#'
+#' @return Output of `predict()`.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+predict_each_case <- function(x, newdata, where) {
+  predicted <- predict_supervised_(
+    x,
+    newdata,
+    verbosity = 0L,
+    where = where,
+    complete = TRUE
+  )
+  if (S7_inherits(x, CalibratedClassification)) {
+    predicted <- calibrated_probabilities(x@calibration_model, predicted)
+  }
+  values <- if (S7_inherits(predicted, SurvivalPrediction)) {
+    predicted@risk_score
+  } else {
+    predicted
+  }
+  unpredicted <- rowSums(is.na(as.matrix(values))) > 0L
+  if (any(unpredicted)) {
+    rtemis.core::abort(
+      "Each case in ",
+      where,
+      " must have a prediction, and ",
+      x@algorithm,
+      " returned `NA` for ",
+      sum(unpredicted),
+      " of ",
+      length(unpredicted),
+      ".\nRemove the cases with missing predictors, or train with ",
+      "`preprocessor_config = setup_SupervisedPreprocessor(impute = TRUE)`.",
+      class = c("rtemis_missing_data", "rtemis_data_error")
+    )
+  }
+  predicted
+} # /rtemis::predict_each_case
+
+
 # %% supervised_quantiles ----
 #' Predicted quantiles for `newdata`
 #'
@@ -763,15 +845,22 @@ conformal_cqr <- function(x, newdata, calibration, config, verbosity = 1L) {
 #' @param x `Supervised` object.
 #' @param newdata tabular data: Cases to predict.
 #' @param quantiles Numeric (0, 1): Levels, in increasing order.
+#' @param where Character: The data in the message, such as `"`newdata`"`.
 #'
 #' @return Numeric matrix, one row per case and one column per level.
 #'
 #' @author EDG
 #' @keywords internal
 #' @noRd
-supervised_quantiles <- function(x, newdata, quantiles) {
+supervised_quantiles <- function(x, newdata, quantiles, where) {
   check_inherits(newdata, "data.frame")
-  features <- supervised_features(x, newdata, verbosity = 0L)
+  features <- supervised_features(
+    x,
+    newdata,
+    verbosity = 0L,
+    where = where,
+    complete = TRUE
+  )
   # A missing method means this algorithm cannot answer a quantile query from
   # the model it fitted. S7's dispatch error names the backend class, so the
   # message names the algorithm instead.
@@ -919,6 +1008,7 @@ method(conformal, SupervisedRes) <- function(
   verbosity = 1L,
   ...
 ) {
+  check_task_supported(x@type, "conformal")
   check_inherits(newdata, "data.frame")
   config <- conformal_config_for(config, setup_CVPlus())
   if (!identical(config@type, "CVPlus")) {
@@ -1033,6 +1123,7 @@ cvplus_interval <- function(x, newdata, alpha) {
     ),
     use.names = FALSE
   )
+  check_conformal_scores(residuals)
   # Which fold each residual came from, so a fold's prediction can be paired
   # with its own residuals without re-deriving the indices.
   fold_of <- rep(
@@ -1044,7 +1135,7 @@ cvplus_interval <- function(x, newdata, alpha) {
   fold_predictions <- vapply(
     x@models,
     function(model) {
-      as.numeric(predict(model, newdata = newdata, verbosity = 0L))
+      as.numeric(predict_each_case(model, newdata, "`newdata`"))
     },
     numeric(nrow(newdata))
   )
@@ -1130,13 +1221,14 @@ cross_conformal_set <- function(x, newdata, alpha, score, classes, seed) {
     ),
     use.names = FALSE
   )
+  check_conformal_scores(calibration)
 
   # One pass per fold: the probabilities this fold's model gives `newdata`, used
   # both for the candidate scores each calibration score is compared against and
   # for the ensemble average reported alongside the sets.
   fold_prob <- lapply(x@models, function(model) {
     full_prob_matrix(
-      predict(model, newdata = newdata, verbosity = 0L),
+      predict_each_case(model, newdata, "`newdata`"),
       classes,
       binclasspos
     )

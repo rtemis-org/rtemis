@@ -13,14 +13,16 @@ get_predictions(x, sample = NULL, calibrated = FALSE)
 sample whose predictions to return.}
 
 \item{calibrated}{Logical: If TRUE, return the calibrated predictions of a
-calibrated classifier.}
+calibrated model.}
 }
 \value{
 data.table with one row per case of each selected sample and the
 columns \code{sample}; \code{resample}, the outer resample identifier, for a
 \code{SupervisedRes} model; \code{true}; \code{predicted}; and, for a classifier, one
 \verb{prob_<class>} column per stored probability column: the positive class of
-a binary classifier, every class of a multiclass one.
+a binary classifier, every class of a multiclass one. A survival model has
+\code{time}, \code{event}, \code{risk_score}, and \code{median_time} in place of \code{true} and
+\code{predicted}.
 }
 \description{
 The true and predicted values stored on a fitted supervised model, with the
@@ -31,8 +33,16 @@ A \code{Supervised} model stores predictions for the training sample, and for th
 validation and test samples when \link{train} received \code{dat_validation} and
 \code{dat_test}. A \code{SupervisedRes} model stores the training and test
 predictions of each outer resample. The training predictions are the model's
-fitted values, \code{\link[stats:fitted]{stats::fitted()}}. A calibrated classifier also stores its
+fitted values, \code{\link[stats:fitted]{stats::fitted()}}. A calibrated model also stores its
 calibrated predictions, selected with \code{calibrated = TRUE}.
+
+\link{calibrate} fits the calibration model of each outer resample of a
+\code{SupervisedRes} model with resampling, on the test predictions of that outer
+resample. With \code{calibrated = TRUE}, the test sample holds the cases each of
+these fits left out, and the training sample the cases it was fitted on, so
+a case is in the training sample once per fit it entered. The rows follow the
+resamples of the calibration, an order other than that of the uncalibrated
+predictions.
 
 \code{sample = NULL} returns every stored sample, stacked in the order training,
 validation, test. The samples are the same ones \code{\link[=get_metrics]{get_metrics()}} stores

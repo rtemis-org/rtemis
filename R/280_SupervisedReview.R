@@ -19,8 +19,6 @@
 # thumb (cases per predictor). Where no defensible threshold exists -- how wide
 # an interval is "too wide", how large a class imbalance matters -- the value
 # is reported in the tables and no finding is made from it.
-#
-# spec: rtemis/review-method
 
 # %% REVIEW_CODES ----
 # The finding vocabulary, in the order `review()` reports it: what decides
@@ -311,7 +309,7 @@ prop_review_value <- function(description) {
 #' performance and how it compares with a baseline, the tuning checked, the
 #' findings drawn from them, and what a review of metrics cannot establish.
 #'
-#' @field algorithm Character \{"GLM", "GAM", "GLMNET", "GLMTree", "SPLS", "MARS", "LinearSVM", "RadialSVM", "CART", "Ranger", "LightCART", "LightRF", "LightGBM", "LightRuleFit", "BART", "Isotonic", "MLP", "TabNet", "KNN", "HAL", "MonotonicHAL", "LINAD", "LINADForest", "NNLS", "SuperLearner", "ModalityStacking", "ConditionalSuperLearner"\}:
+#' @field algorithm Character \{"GLM", "GAM", "GLMNET", "GLMTree", "SPLS", "MARS", "LinearSVM", "RadialSVM", "CART", "Ranger", "LightCART", "LightRF", "LightGBM", "LightRuleFit", "BART", "Isotonic", "MLP", "TabNet", "KNN", "HAL", "MonotonicHAL", "LINAD", "LINADForest", "NNLS", "SuperLearner", "ModalityStacking", "ConditionalSuperLearner", "AFT", "XGBoost", "LogisticCalibration"\}:
 #'   Algorithm of the reviewed model.
 #' @field type Character \{"Regression", "Classification"\}: Kind of supervised
 #'   learning.
@@ -341,8 +339,8 @@ SupervisedReview <- schema_class(
       description = "Algorithm identifier of the reviewed model."
     ),
     type = prop_string(
-      SUPERVISED_TYPES[[1L]],
-      enum = SUPERVISED_TYPES,
+      REVIEWED_TYPES[[1L]],
+      enum = REVIEWED_TYPES,
       description = "Kind of supervised learning the reviewed model performs."
     ),
     description = prop_string(

@@ -7,12 +7,11 @@
 # "FALSE" strings -- `rbind(c(...))` coerces every cell to character.
 #
 # `classification`, `regression`, `survival`
-#                         which tasks the algorithm performs. `survival` is
-#                         recorded but *not published* in `traits/v1`: rtemis
-#                         resolves an outcome to Classification or Regression
-#                         only and dispatches no survival run. Publishing it
-#                         requires adding it to `trait_columns` in
-#                         `data-raw/generate_checks.R`.
+#                         which tasks the algorithm performs. `train()` reads
+#                         `survival` to refuse an algorithm that does not fit
+#                         a survival outcome; each that does has a
+#                         `survival_super()` method and an entry in
+#                         `SURVIVAL_PARTS`.
 # `handles_missing_data`  whether it accepts a training set containing `NA`.
 #                         This is the same fact each `train_` method states as
 #                         `check_supervised(allow_missing = )`, declared here so
@@ -31,6 +30,7 @@
 # base learners take, so the answer is a property of the library it is given,
 # not of the algorithm.
 supervised_algorithms <- data.frame(rbind(
+  c("AFT", FALSE, FALSE, TRUE, FALSE, FALSE),
   c(
     "BART",
     TRUE,
@@ -68,6 +68,7 @@ supervised_algorithms <- data.frame(rbind(
   ),
   c("HAL", TRUE, TRUE, FALSE, FALSE, TRUE),
   c("Isotonic", TRUE, TRUE, FALSE, FALSE, TRUE),
+  c("LogisticCalibration", TRUE, FALSE, FALSE, FALSE, TRUE),
   c(
     "MonotonicHAL",
     TRUE,
@@ -108,7 +109,7 @@ supervised_algorithms <- data.frame(rbind(
     NA
   ),
   c("NNLS", TRUE, TRUE, FALSE, FALSE, TRUE),
-  c("Ranger", TRUE, TRUE, FALSE, TRUE, TRUE),
+  c("Ranger", TRUE, TRUE, TRUE, TRUE, TRUE),
   c(
     "SuperLearner",
     TRUE,
@@ -141,7 +142,8 @@ supervised_algorithms <- data.frame(rbind(
     FALSE,
     FALSE,
     TRUE
-  )
+  ),
+  c("XGBoost", TRUE, TRUE, TRUE, TRUE, TRUE)
 ))
 colnames(supervised_algorithms) <- c(
   "name",
@@ -168,6 +170,7 @@ supervised_algorithms <- data.frame(
 # Each `train_` method checks the same packages with `check_dependencies()`;
 # `test_SupervisedWriteup.R` keeps the two in agreement.
 SUPERVISED_BACKENDS <- list(
+  AFT = "survival",
   BART = "stochtree",
   CART = "rpart",
   ConditionalSuperLearner = character(),
@@ -177,6 +180,7 @@ SUPERVISED_BACKENDS <- list(
   GLMTree = "partykit",
   HAL = "hal9001",
   Isotonic = "stats",
+  LogisticCalibration = "stats",
   MonotonicHAL = "hal9001",
   KNN = "kknn",
   LightCART = "lightgbm",
@@ -194,7 +198,8 @@ SUPERVISED_BACKENDS <- list(
   LinearSVM = "e1071",
   RadialSVM = "e1071",
   SPLS = "spls",
-  TabNet = c("torch", "tabnet")
+  TabNet = c("torch", "tabnet"),
+  XGBoost = "xgboost"
 )
 stopifnot(setequal(names(SUPERVISED_BACKENDS), supervised_algorithms[["name"]]))
 
@@ -203,7 +208,7 @@ stopifnot(setequal(names(SUPERVISED_BACKENDS), supervised_algorithms[["name"]]))
 # Algorithms whose fit selects a quantity from the data beyond the
 # hyperparameters it is given: a penalty by internal cross-validation (GLMNET,
 # HAL, MonotonicHAL, the lasso stage of LightRuleFit), a number of iterations
-# or epochs by early stopping (LightGBM, MLP, TabNet), a tree size on
+# or epochs by early stopping (LightGBM, MLP, TabNet, XGBoost), a tree size on
 # validation cases (LINAD, LINADForest), model size by generalized
 # cross-validation (MARS), smoothing parameters (GAM), and ensemble weights
 # from cross-fitted predictions (the meta learners). `writeup()` describes the
@@ -223,7 +228,8 @@ SUPERVISED_INTERNAL_SELECTION <- c(
   "ModalityStacking",
   "MonotonicHAL",
   "SuperLearner",
-  "TabNet"
+  "TabNet",
+  "XGBoost"
 )
 stopifnot(all(
   SUPERVISED_INTERNAL_SELECTION %in% supervised_algorithms[["name"]]
@@ -290,6 +296,19 @@ algorithm_allows_missing <- function(algorithm) {
 } # /rtemis::algorithm_allows_missing
 
 
+# %% SUPERVISED_PREDICTS_NA ----
+# Algorithms that take no missing value in training and predict `NA` for a case
+# with a missing predictor, in a regression or a classification. Any other
+# algorithm that takes none in training refuses such a case in prediction.
+SUPERVISED_PREDICTS_NA <- c("GAM", "GLM", "GLMNET", "GLMTree")
+stopifnot(all(
+  SUPERVISED_PREDICTS_NA %in%
+    supervised_algorithms[["name"]][
+      supervised_algorithms[["handles_missing_data"]] == "FALSE"
+    ]
+))
+
+
 supervised_multiclass <- c(
   "GLMNET",
   "CART",
@@ -302,7 +321,8 @@ supervised_multiclass <- c(
   "MLP",
   "RadialSVM",
   "Ranger",
-  "SPLS"
+  "SPLS",
+  "XGBoost"
 )
 
 # %% explanation_algorithms ----
@@ -315,7 +335,7 @@ supervised_multiclass <- c(
 # to compute, which is the opposite of `varimp_super()`'s arrangement.
 #
 # `exact` is NA where exactness is a property of the *fitted* model rather than
-# of the algorithm: SPLS, LinearSVM and GAM have a single additive map only for
+# of the algorithm: SPLS, LinearSVM, and GAM have a single additive map only for
 # a regression or binary fit -- a multiclass one is scores identified up to a
 # constant, one-vs-one voting, and one linear predictor per non-reference
 # class, respectively; and MARS and HAL are additive
@@ -332,6 +352,10 @@ supervised_multiclass <- c(
 # Only eight algorithms are unconditionally exact: exactness is usually a
 # property of the fitted model, and this column says which.
 #
+# One row for each algorithm that fits a regression or a classification: a
+# survival prediction has no single output to attribute, and `explain()` refuses
+# it.
+#
 # Built column-wise so `exact` is `logical`, for the reason `decom_algorithms`
 # gives.
 explanation_algorithms <- data.frame(
@@ -345,6 +369,7 @@ explanation_algorithms <- data.frame(
     "GLMTree",
     "HAL",
     "Isotonic",
+    "LogisticCalibration",
     "MonotonicHAL",
     "KNN",
     "LightCART",
@@ -362,7 +387,8 @@ explanation_algorithms <- data.frame(
     "LinearSVM",
     "RadialSVM",
     "SPLS",
-    "TabNet"
+    "TabNet",
+    "XGBoost"
   ),
   estimator = c(
     "KernelSHAP",
@@ -374,6 +400,7 @@ explanation_algorithms <- data.frame(
     "KernelSHAP",
     "HALBasis",
     "Isotonic",
+    "KernelSHAP",
     "HALBasis",
     "KernelSHAP",
     "TreeSHAP",
@@ -391,7 +418,8 @@ explanation_algorithms <- data.frame(
     "LinearSHAP",
     "KernelSHAP",
     "LinearSHAP",
-    "KernelSHAP"
+    "KernelSHAP",
+    "TreeSHAP"
   ),
   exact = c(
     FALSE,
@@ -403,6 +431,7 @@ explanation_algorithms <- data.frame(
     FALSE,
     NA,
     TRUE,
+    TRUE,
     NA,
     FALSE,
     TRUE,
@@ -420,7 +449,8 @@ explanation_algorithms <- data.frame(
     NA,
     FALSE,
     NA,
-    FALSE
+    FALSE,
+    TRUE
   ),
   rationale = c(
     "No additive structure to read; the posterior gives a better uncertainty story than SHAP does.",
@@ -432,6 +462,7 @@ explanation_algorithms <- data.frame(
     "Linear within a leaf, but the tree routes on the same features, so a leaf's coefficients account for only part of what the model did.",
     "A lasso over basis functions, exact where every selected basis reads one feature -- which needs max_degree = 1.",
     "One feature carries the whole deviation from the baseline.",
+    "One feature carries the whole deviation from the baseline, which KernelSHAP returns exactly.",
     "A lasso over basis functions, exact where every selected basis reads one feature -- which needs max_degree = 1.",
     "No parametric structure to read; distances are not additive in the features.",
     "TreeSHAP over a single tree is a short traversal and is exact.",
@@ -444,12 +475,13 @@ explanation_algorithms <- data.frame(
     "A network has no additive structure to read; Expected Gradients would be cheaper but is deferred.",
     "A weighted sum of base explanations is exact for a linear meta-learner only when every base computes the same value function, and each exact estimator computes one value function.",
     "Coefficients give phi_j = beta_j * (x_j - E[x_j]) in closed form.",
-    "TreeSHAP covers rpart and LightGBM trees; a ranger forest is explained with the kernel estimator.",
+    "TreeSHAP covers rpart, LightGBM, and XGBoost trees; a ranger forest is explained with the kernel estimator.",
     "A weighted sum of base explanations is exact for a linear meta-learner only when every base computes the same value function, and each exact estimator computes one value function.",
     "The decision function is linear for a regression or binary fit; multiclass is one-vs-one voting.",
     "The kernel makes the decision function nonlinear in the features.",
     "Linear in the features for regression and binary; multiclass scores are identified only up to a constant.",
-    "Attention masks are native and free but are not Shapley values."
+    "Attention masks are native and free but are not Shapley values.",
+    "predict(predcontrib = TRUE) returns contributions from the booster itself."
   ),
   stringsAsFactors = FALSE
 )
@@ -545,9 +577,10 @@ explanation_methods <- function(algorithm = NULL) {
 # makes an algorithm usable as a calibration map: a map that reorders scores
 # changes the ranking of the predictions and so changes AUC. `calibrate()`
 # accepts any `Hyperparameters` object, because it trains one like any other
-# model, but only these carry that guarantee. The first is the default.
+# model, but only these carry that guarantee.
 calibration_algorithms <- c(
   "Isotonic",
+  "LogisticCalibration",
   "MonotonicHAL"
 )
 

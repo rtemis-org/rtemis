@@ -51,6 +51,13 @@ method(train_, CARTHyperparameters) <- function(
     weights <- rep(1, NROW(x))
   }
 
+  survival <- supervised_type(x) == "Survival"
+  if (survival) {
+    survival_y <- outcome(x)
+    x <- as.data.frame(x)
+    x[[NCOL(x)]] <- as_Surv(survival_y)
+  }
+
   # Train ----
   # weights can't be NULL.
   # !If formula is character, the input to weights must be the unquoted column name in the data.frame
@@ -79,6 +86,15 @@ method(train_, CARTHyperparameters) <- function(
     model <- rpart::prune(model, cp = hyperparameters[["prune_cp"]])
   }
   check_inherits(model, "rpart")
+  if (survival) {
+    # rpart scales time so that the whole sample has event rate 1, and predicts
+    # each leaf's rate relative to it: a hazard ratio.
+    model[["rtemis_baseline"]] <- baseline_hazard(
+      survival_y,
+      lp = log(predict(model, newdata = features(x), type = "vector")),
+      weights = weights
+    )
+  }
   list(model = model, preprocessor = NULL)
 } # /rtemis::train_.CARTHyperparameters
 
@@ -99,6 +115,7 @@ method(predict_super, class_rpart) <- function(
   execution_config = NULL,
   verbosity = 0L
 ) {
+  check_dependencies("rpart")
   if (type == "Classification") {
     # Classification
     # predict.rpart returns a matrix n_cases x n_classes,
@@ -113,6 +130,37 @@ method(predict_super, class_rpart) <- function(
     predict(model, newdata = newdata, type = "vector")
   }
 } # /rtemis::predict_super.rpart
+
+
+# %% survival_super.class_rpart ----
+#' Survival prediction from an exponential rpart tree
+#'
+#' @param model `rpart` object with its `rtemis_baseline`.
+#' @param newdata tabular data: Cases to predict.
+#' @param times Numeric: Times to predict survival at.
+#'
+#' @return `SurvivalPrediction` object.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+method(survival_super, class_rpart) <- function(
+  model,
+  newdata,
+  times,
+  execution_config = NULL,
+  verbosity = 0L
+) {
+  check_dependencies("rpart")
+  rate <- unname(predict(model, newdata = newdata, type = "vector"))
+  proportional_hazards_prediction(
+    algorithm = "CART",
+    lp = log(rate),
+    baseline = model[["rtemis_baseline"]],
+    times = times,
+    risk_score = rate
+  )
+} # /rtemis::survival_super.class_rpart
 
 
 # %% varimp_super.class_rpart ----
@@ -135,6 +183,8 @@ method(varimp_super, class_rpart) <- function(model) {
     } else {
       "Gini index"
     }
+  } else if (model[["method"]] == "exp") {
+    "exponential deviance"
   } else {
     "sum of squares"
   }
@@ -352,24 +402,7 @@ method(explain_super, class_rpart) <- function(
   type,
   verbosity = 0L
 ) {
-  if (!identical(estimator, "TreeSHAP")) {
-    rtemis.core::abort(
-      "CART's explain_super() computes TreeSHAP, not ",
-      estimator,
-      ".",
-      class = c("rtemis_unsupported_error", "rtemis_input_error")
-    )
-  }
-  if (!identical(perturbation, "conditional")) {
-    rtemis.core::abort(
-      "Interventional TreeSHAP is not implemented for CART: the value function ",
-      "marginalizes with the training coverage stored in the tree, which is a ",
-      "conditional one.\n",
-      "Use `setup_SHAP(perturbation = \"conditional\")`, or ",
-      "`setup_SHAP(estimator = \"kernel\", perturbation = \"interventional\")`.",
-      class = c("rtemis_unsupported_error", "rtemis_input_error")
-    )
-  }
+  check_shap_tree(estimator, perturbation, "CART")
   newdata <- as.data.frame(newdata)
   tree <- cart_tree(model)
   split_features <- unique(tree[["feature"]][!tree[["is_leaf"]]])

@@ -50,6 +50,8 @@ method(train_, RangerHyperparameters) <- function(
     verbosity = verbosity
   )
   type <- supervised_type(x)
+  # ranger splits on missing values in every forest but a survival forest.
+  check_complete_predictors(features(x), "Ranger", type, "the training set")
   # ranger takes class weights in the order of the outcome's levels.
   class_weights <- hyperparameters@hyperparameters[["class_weights"]]
   if (type == "Classification" && !is.null(names(class_weights))) {
@@ -68,7 +70,7 @@ method(train_, RangerHyperparameters) <- function(
   model <- ranger::ranger(
     formula = NULL,
     x = features(x),
-    y = outcome(x),
+    y = if (type == "Survival") as_Surv(outcome(x)) else outcome(x),
     num.trees = hyperparameters@hyperparameters[["num_trees"]],
     mtry = hyperparameters@hyperparameters[["mtry"]],
     importance = hyperparameters@hyperparameters[["importance"]],
@@ -144,8 +146,8 @@ method(train_, RangerHyperparameters) <- function(
       mtry = as.integer(model[["mtry"]]),
       min_node_size = as.integer(model[["min.node.size"]]),
       splitrule = model[["splitrule"]],
-      # ranger's terminal-node minimum outside survival forests.
-      min_bucket = 1L,
+      # ranger's terminal-node minimum: 3 in a survival forest, else 1.
+      min_bucket = if (type == "Survival") 3L else 1L,
       respect_unordered_factors = if (
         identical(model[["splitrule"]], "extratrees")
       ) {
@@ -176,8 +178,15 @@ method(predict_super, class_ranger) <- function(
   execution_config = NULL,
   verbosity = 0L
 ) {
+  check_dependencies("ranger")
   check_inherits(model, "ranger")
   check_inherits(newdata, "data.frame")
+  report_unseen_to_model(
+    newdata,
+    model[["forest"]][["covariate.levels"]],
+    "Ranger",
+    verbosity
+  )
 
   # Predict ----
   # `ranger::predict()` draws its C++ seed from the R stream when none is
@@ -203,6 +212,56 @@ method(predict_super, class_ranger) <- function(
   }
   predicted
 } # /rtemis::predict_super.class_ranger
+
+
+# %% survival_super.class_ranger ----
+#' Survival prediction from a ranger survival forest
+#'
+#' @param model `ranger` object.
+#' @param newdata tabular data: Cases to predict.
+#' @param times Numeric: Times to predict survival at.
+#'
+#' @return `SurvivalPrediction` object.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+method(survival_super, class_ranger) <- function(
+  model,
+  newdata,
+  times,
+  execution_config = NULL,
+  verbosity = 0L
+) {
+  check_dependencies("ranger")
+  report_unseen_to_model(
+    newdata,
+    model[["forest"]][["covariate.levels"]],
+    "Ranger",
+    verbosity
+  )
+  # As in `predict_super()`: the caller's RNG state is preserved.
+  predicted <- with_preserved_rng(
+    predict(
+      model,
+      data = newdata,
+      num.threads = algorithm_threads(execution_config),
+      type = "response",
+      verbose = verbosity > 0L
+    )
+  )
+  event_times <- predicted[["unique.death.times"]]
+  # One case comes back as a bare vector.
+  as_cases <- function(x) matrix(x, ncol = length(event_times))
+  survival <- as_cases(predicted[["survival"]])
+  SurvivalPrediction(
+    algorithm = "Ranger",
+    risk_score = rowSums(as_cases(predicted[["chf"]])),
+    median_time = curve_median(survival, event_times),
+    survival = step_columns(survival, event_times, times),
+    times = times
+  )
+} # /rtemis::survival_super.class_ranger
 
 
 # %% quantile_super.class_ranger ----
@@ -262,6 +321,16 @@ method(quantile_super, class_ranger) <- function(model, newdata, quantiles) {
 #' @keywords internal
 #' @noRd
 ranger_split_criterion <- function(model) {
+  if (model[["treetype"]] == "Survival") {
+    return(switch(
+      model[["splitrule"]],
+      logrank = "log-rank statistic",
+      extratrees = "log-rank statistic, at randomly drawn split points",
+      C = "concordance index",
+      maxstat = "maximally selected rank statistic",
+      model[["splitrule"]]
+    ))
+  }
   regression <- model[["treetype"]] == "Regression"
   switch(
     model[["splitrule"]] %||% if (regression) "variance" else "gini",

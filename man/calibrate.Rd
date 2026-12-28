@@ -2,56 +2,95 @@
 % Please edit documentation in R/030_init.R
 \name{calibrate}
 \alias{calibrate}
-\title{Calibrate \code{Classification} & \code{ClassificationRes} Models}
+\title{Calibrate Supervised Models}
 \usage{
 calibrate(
   x,
   hyperparameters = NULL,
   execution_config = NULL,
   verbosity = 1L,
+  calibration = NULL,
   ...
 )
 }
 \arguments{
-\item{x}{\code{Classification} or \code{ClassificationRes} object to calibrate.}
+\item{x}{\code{Classification}, \code{Survival}, \code{ClassificationRes}, or \code{SurvivalRes}
+object: Model to calibrate, as \code{train()} returned it.}
 
 \item{hyperparameters}{Optional \code{Hyperparameters} object: Setup using one of
-\verb{setup_*} functions. Defines the algorithm used to train the calibration
-model. NULL uses \link{setup_Isotonic}.}
+the \verb{setup_*} functions. Defines the algorithm of the calibrator.
+NULL uses \link{setup_LogisticCalibration} for a classification with fewer than
+1,000 calibration cases, \link{setup_Isotonic} for one with 1,000 or more, and
+\link{setup_AFT} for a survival model.}
 
 \item{execution_config}{Optional \code{ExecutionConfig} object: Setup using
 \link{setup_SerialExecution}, \link{setup_FutureExecution} or \link{setup_MiraiExecution}.
-The calibration models are trained under it. NULL trains them serially.}
+The calibrators are trained under it. NULL trains them serially.}
 
 \item{verbosity}{Integer: Verbosity level.}
+
+\item{calibration}{Optional tabular data: Calibration cases, predictors and
+outcome, in the shape \code{train()} was given. Pass it by name. It is NULL for a
+resampled model, and for a classification whose cases are given as
+\code{predicted_probabilities} and \code{true_labels}.}
 
 \item{...}{Additional arguments passed to specific methods.}
 }
 \value{
-Calibrated model object.
+\code{CalibratedClassification}, \code{CalibratedSurvival},
+\code{CalibratedClassificationRes}, or \code{CalibratedSurvivalRes} object, whose
+\code{predict()} returns calibrated predictions.
 }
 \description{
-Generic function to calibrate binary classification models.
+Fit a calibrator, which corrects the predicted probabilities of a binary
+classification model or the survival probabilities of a survival model, on
+cases that the model was not trained on.
 }
 \details{
-The goal of calibration is to adjust the predicted probabilities of a binary classification
-model so that they better reflect the true probabilities (i.e. empirical risk) of the positive
-class.
+\strong{Classification.} The calibrator is trained on the predicted probability of
+the positive class with the observed class, so that a calibrated probability
+matches the observed frequency. The outcome must have two classes.
+
+\strong{Survival.} The calibrator is a survival model trained on the risk score
+with the observed outcome. Its survival curves, median times, and risk scores
+are the calibrated prediction. A calibrated curve depends on the risk score
+alone.
+
+\strong{Three sets of cases.} The model is trained on the first set, the
+calibrator on the second, and both are assessed on the third. The training
+set of \code{x} is refused as calibration cases, because a model fits it more
+closely than new cases. The test set of \code{x} can calibrate it, but cannot also
+assess it: the result then has no calibrated test metrics. Both are
+recognized where the cases are the whole set in its order.
+
+\strong{Resampled models.} Each model is calibrated on its own test cases, with a
+calibrator that is itself resampled. The calibrated metrics of a resample
+describe all of its test cases, each calibrated by a fit that did not use it.
+
+The result records the algorithm (\verb{@calibrator}), and for a single model the
+number of calibration cases (\verb{@n_calibration}) and the fingerprint of
+\code{calibration} (\verb{@calibration_fingerprint}).
 }
 \section{Method-specific parameters}{
 
 
-\strong{For \code{Classification} objects:}
+\strong{For \code{Classification} objects,} in place of \code{calibration}:
 \itemize{
-\item \code{predicted_probabilities}: Numeric vector of the positive class's
-predicted probabilities, one per case
-\item \code{true_labels}: Factor of true class labels
+\item \code{predicted_probabilities}: Numeric vector: Predicted probability of the
+positive class, one per case.
+\item \code{true_labels}: Factor: Outcome of the same cases in the same order. Its
+levels are those of the training outcome.
 }
 
-\strong{For \code{ClassificationRes} objects:}
+Neither the order of the cases nor the model that predicted them can be
+checked in these two vectors. \code{calibration} rules out both mistakes, since
+\code{calibrate()} predicts the cases itself.
+
+\strong{For \code{ClassificationRes} and \code{SurvivalRes} objects:}
 \itemize{
-\item \code{resampler_config}: \code{ResamplerConfig} object for calibration training
-\item \code{train_verbosity}: Integer controlling calibration model training output
+\item \code{resampler_config}: \code{ResamplerConfig} object: Resampling of the test cases
+of each model, on which its calibrators are trained and assessed.
+\item \code{train_verbosity}: Integer: Verbosity level of the calibrators' training.
 }
 }
 
@@ -60,15 +99,23 @@ predicted probabilities, one per case
 
 A calibration map must be monotonic non-decreasing. A map that reorders
 scores changes the ranking of the predictions, and so changes AUC; a
-non-decreasing one cannot. \link{available_calibration} lists the algorithms
-that carry that guarantee. Any other \code{Hyperparameters} object is accepted
-and trained like any other model, and the map is then unconstrained.
+non-decreasing one cannot. \link{available_calibration} lists the classification
+algorithms that carry that guarantee. Any other \code{Hyperparameters} object is
+accepted and trained like any other model, and the map is then unconstrained.
 \itemize{
-\item \link{setup_Isotonic} (the default) fits isotonic regression. The map is a step
-function, so it merges nearby scores into ties, which moves AUC slightly
-in either direction. Fitted probabilities are held at least \code{1 / (2 * n)}
-away from 0 and 1, \code{n} being the number of calibration cases, so a block
-of uniformly labelled cases does not assert certainty.
+\item \link{setup_Isotonic}, the default for a classification with 1,000 or more
+calibration cases, fits isotonic regression. The map is a step function,
+so it merges nearby scores into ties, which moves AUC slightly in either
+direction. It corrects a distortion of any monotonic shape and needs many
+cases: with a few hundred, it can make probabilities that were nearly
+calibrated less accurate. Fitted probabilities are held at least \code{1 / (2 * n)} away
+from 0 and 1, \code{n} being the number of calibration cases, so a block of
+uniformly labeled cases does not assert certainty.
+\item \link{setup_LogisticCalibration}, the default for a classification with fewer
+than 1,000 calibration cases, fits a shift and a slope on the log-odds of
+the probability. Two estimated values need fewer cases than isotonic
+regression. It corrects probabilities that are too extreme, too moderate,
+or wrong in their overall frequency, and no distortion of another shape.
 \item \link{setup_MonotonicHAL} fits a monotonic Highly Adaptive Lasso on the logit
 scale. At its default \code{smoothness_orders = 1} the map is continuous and
 strictly increasing, so it preserves AUC exactly -- but the constraint
@@ -76,52 +123,55 @@ that achieves this also makes the map convex on the logit scale, which
 costs accuracy whenever the correction needed is concave.
 \code{smoothness_orders = 0} with \code{penalized = FALSE} lifts that restriction,
 at the cost of ties and a markedly slower fit.
+\item \link{setup_AFT}, the default for a survival model, is linear in the risk score,
+so it keeps the order of the cases. A tree or a forest of the risk score
+does not.
 }
 
-In rtemis benchmarks, no monotonic lasso configuration was uniformly more
-accurate than isotonic regression, and each was several times slower.
-\code{data-raw/benchmark_calibrators.R} reproduces the comparison.
-
-The calibrator that ran is recorded on the returned object's \verb{@calibrator}
-property, is shown by \code{print()}, and is serialized by \code{to_json()}.
+The number of calibration cases is that of \code{calibration} or \code{true_labels},
+and for a resampled model that of its smallest test set, so that one
+algorithm calibrates all its models. The limit comes from a benchmark on
+public data sets, \code{data-raw/benchmark_calibrators.R} in the source
+repository: logistic calibration had the lower mean Brier score with up to
+500 cases, and isotonic regression with 1,000 or more, where the difference
+was smaller. For a survival model, \code{data-raw/benchmark_survival_calibrators.R}
+found mean integrated Brier scores within 0.001 of each other for the
+distributions "weibull", "lognormal", and "loglogistic" of \link{setup_AFT} and for
+a Cox model of the risk score, with 100 to 1,000 cases.
 }
 
 \examples{
-# --- Calibrate Classification ---
-dat <- iris[51:150, ]
-res <- resample(dat)
-dat[["Species"]] <- factor(dat[["Species"]])
-dat_train <- dat[res[[1]], ]
-dat_test <- dat[-res[[1]], ]
-
-# Train GLM on a training/test split
-mod_c_glm <- train(
-  x = dat_train,
-  dat_test = dat_test,
+# --- Classification: training, calibration, and test cases ---
+set.seed(2026)
+dat <- data.frame(x1 = rnorm(300), x2 = rnorm(300))
+dat[["y"]] <- factor(rbinom(300, 1L, plogis(dat[["x1"]] - dat[["x2"]])))
+mod <- train(
+  dat[1:150, ],
+  dat_test = dat[226:300, ],
   hyperparameters = setup_GLM()
 )
+mod_cal <- calibrate(mod, calibration = dat[151:225, ])
+mod_cal
 
-# Calibrate the `Classification` by defining `predicted_probabilities` and `true_labels`,
-# in this case using the training data, but it could be a separate calibration dataset.
-mod_c_glm_cal <- calibrate(
-  mod_c_glm,
-  predicted_probabilities = mod_c_glm[["predicted_prob_training"]][, 1L],
-  true_labels = mod_c_glm[["y_training"]]
-)
-mod_c_glm_cal
-
-# --- Calibrate ClassificationRes ---
-
-# Train GLM with cross-validation
-resmod_c_glm <- train(
-  x = dat,
+# --- Classification, resampled: no calibration data ---
+resmod <- train(
+  dat,
   hyperparameters = setup_GLM(),
   outer_resampling_config = setup_KFold(n_resamples = 3L)
 )
+calibrate(resmod)
 
-# Calibrate the `ClassificationRes` using the same resampling configuration as used for training.
-resmod_c_glm_cal <- calibrate(resmod_c_glm)
-resmod_c_glm_cal
+# --- Survival ---
+lung <- set_survival_outcome(
+  na.omit(survival::lung[, c("time", "status", "age", "sex", "ph.ecog")]) |>
+    transform(status = status == 2),
+  time = "time",
+  event = "status",
+  time_unit = "days"
+)
+surv <- train(lung[1:120, ], hyperparameters = setup_AFT())
+surv_cal <- calibrate(surv, calibration = lung[121:226, ])
+predict(surv_cal, features(lung[1:3, ]), times = c(180, 365))
 }
 \author{
 EDG

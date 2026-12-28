@@ -219,7 +219,7 @@ recording <- function(config, data = NULL, outcome = NULL, step = NULL) {
       # The profile a validation makes: the cheap one, with no duplicate scan.
       profile = as_profile(data_profile(data, n_duplicates = FALSE)),
       config = as_document(config),
-      outcome = outcome,
+      outcome = if (S7_inherits(outcome)) S7_to_list(outcome) else outcome,
       findings = lapply(seq_len(length(out)), function(i) as_finding(out[[i]]))
     )
   }

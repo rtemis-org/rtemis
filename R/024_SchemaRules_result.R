@@ -4,7 +4,10 @@
 
 # %% RowCountMatches ----
 #' Match the observation counts of two result values when both are available
-#' @field left,right Character: Array, factor, or matrix property names.
+#' @field left,right Character: Array, factor, matrix, or object property names.
+#' @field left_rows,right_rows Character: Array or matrix property with one
+#'   entry per observation, for an operand that can be an object; empty
+#'   otherwise.
 #' @keywords internal
 #' @noRd
 RowCountMatches <- new_class(
@@ -13,7 +16,15 @@ RowCountMatches <- new_class(
   parent = SchemaRule,
   properties = list(
     left = prop_string("", description = "First observation property."),
-    right = prop_string("", description = "Second observation property.")
+    right = prop_string("", description = "Second observation property."),
+    left_rows = prop_string(
+      "",
+      description = "Property counting the observations of a first operand that is an object."
+    ),
+    right_rows = prop_string(
+      "",
+      description = "Property counting the observations of a second operand that is an object."
+    )
   )
 )
 
@@ -54,6 +65,26 @@ ProbabilityColumnsMatch <- new_class(
 )
 
 
+# %% ColumnCountMatches ----
+#' Match the columns of a matrix to the entries of an array
+#' @field matrix Character: Matrix property name.
+#' @field values Character: Array property with one entry per matrix column.
+#' @keywords internal
+#' @noRd
+ColumnCountMatches <- new_class(
+  "ColumnCountMatches",
+  package = "rtemis",
+  parent = SchemaRule,
+  properties = list(
+    matrix = prop_string("", description = "Matrix property."),
+    values = prop_string(
+      "",
+      description = "Property with one entry per column."
+    )
+  )
+)
+
+
 # %% validate_result_relation ----
 #' Check result relation operands against their complete property declarations
 #' @param rule Named list: Portable rule fields.
@@ -63,7 +94,9 @@ ProbabilityColumnsMatch <- new_class(
 #' @keywords internal
 #' @noRd
 validate_result_relation <- function(rule, cls, fail) {
-  require_shape <- function(nm, containers) {
+  # `objects`: whether an operand can also be an object, which must then have
+  # the counted property named by the rule, or carries no dictionary to match.
+  require_shape <- function(nm, containers, objects = FALSE) {
     if (!nzchar(nm) || grepl(".", nm, fixed = TRUE)) {
       fail(
         "relational property names must be non-empty and contain no periods."
@@ -75,6 +108,9 @@ validate_result_relation <- function(rule, cls, fail) {
       }
       if (spec@type == "union") {
         return(all(vapply(spec@alternatives, valid, logical(1L))))
+      }
+      if (spec@container == "none" && !is.null(spec@target_class)) {
+        return(objects)
       }
       if (!spec@container %in% containers || !is.null(spec@target_class)) {
         return(FALSE)
@@ -101,7 +137,7 @@ validate_result_relation <- function(rule, cls, fail) {
     spec
   }
   require_factor <- function(nm) {
-    spec <- require_shape(nm, c("array", "factor"))
+    spec <- require_shape(nm, c("array", "factor"), objects = TRUE)
     alternatives <- if (spec@type == "union") spec@alternatives else list(spec)
     if (
       !any(vapply(
@@ -117,6 +153,10 @@ validate_result_relation <- function(rule, cls, fail) {
     require_shape(rule[["probabilities"]], "matrix")
     require_factor(rule[["outcome"]])
     operands <- c(rule[["probabilities"]], rule[["outcome"]])
+  } else if (rule[["kind"]] == "ColumnCountMatches") {
+    require_shape(rule[["matrix"]], "matrix")
+    require_shape(rule[["values"]], "array")
+    operands <- c(rule[["matrix"]], rule[["values"]])
   } else {
     containers <- if (rule[["kind"]] == "RowCountMatches") {
       c("array", "factor", "matrix")
@@ -124,9 +164,17 @@ validate_result_relation <- function(rule, cls, fail) {
       c("array", "factor")
     }
     operands <- c(rule[["left"]], rule[["right"]])
-    for (nm in operands) {
-      require_shape(nm, containers)
-      if (rule[["kind"]] == "FactorLevelsMatch") require_factor(nm)
+    for (side in c("left", "right")) {
+      nm <- rule[[side]]
+      if (rule[["kind"]] == "FactorLevelsMatch") {
+        require_factor(nm)
+      } else {
+        require_shape(
+          nm,
+          containers,
+          objects = !is.null(rule[[paste0(side, "_rows")]])
+        )
+      }
     }
   }
   if (anyDuplicated(operands)) {
@@ -161,12 +209,31 @@ result_relation_fails <- function(self, rule) {
     }
     return((if (external(x)) length(x@columns) else NCOL(x)) != width)
   }
+  if (rule[["kind"]] == "ColumnCountMatches") {
+    x <- value(rule[["matrix"]])
+    values <- value(rule[["values"]])
+    # An empty wire matrix carries no column dimension.
+    if (is.null(x) || is.null(values) || (!external(x) && NROW(x) == 0L)) {
+      return(FALSE)
+    }
+    return(
+      (if (external(x)) length(x@columns) else NCOL(x)) != rows(values)
+    )
+  }
   left <- value(rule[["left"]])
   right <- value(rule[["right"]])
   if (is.null(left) || is.null(right)) {
     return(FALSE)
   }
   if (rule[["kind"]] == "RowCountMatches") {
+    counted <- function(x, nm) {
+      if (S7_inherits(x) && !external(x)) prop(x, nm) else x
+    }
+    left <- counted(left, rule[["left_rows"]])
+    right <- counted(right, rule[["right_rows"]])
+    if (is.null(left) || is.null(right)) {
+      return(FALSE)
+    }
     return(rows(left) != rows(right))
   }
   a <- dictionary(left)
@@ -187,14 +254,25 @@ result_relation_logic <- function(rule) {
   present <- function(path) op("!==", v(path), NULL)
   count <- function(x) op("reduce", x, op("+", v("accumulator"), 1L), 0L)
   last <- function(x) op("reduce", x, v("current"), NULL)
-  rows <- function(nm) {
-    op(
-      "if",
-      present(paste0(nm, ".n_rows")),
-      v(paste0(nm, ".n_rows")),
-      present(paste0(nm, ".codes")),
-      count(v(paste0(nm, ".codes"))),
-      count(v(nm))
+  rows <- function(nm, counted = "") {
+    otherwise <- if (nzchar(counted)) {
+      inner <- paste0(nm, ".", counted)
+      list(present(inner), rows(inner), count(v(nm)))
+    } else {
+      list(count(v(nm)))
+    }
+    do.call(
+      op,
+      c(
+        list(
+          "if",
+          present(paste0(nm, ".n_rows")),
+          v(paste0(nm, ".n_rows")),
+          present(paste0(nm, ".codes")),
+          count(v(paste0(nm, ".codes")))
+        ),
+        otherwise
+      )
     )
   }
   if (rule[["kind"]] == "RowCountMatches") {
@@ -202,7 +280,43 @@ result_relation_logic <- function(rule) {
       "and",
       present(rule[["left"]]),
       present(rule[["right"]]),
-      op("!==", rows(rule[["left"]]), rows(rule[["right"]]))
+      op(
+        "!==",
+        rows(rule[["left"]], rule[["left_rows"]] %||% ""),
+        rows(rule[["right"]], rule[["right_rows"]] %||% "")
+      )
+    ))
+  }
+  # Whether any row of an inline matrix has another width. The expected width
+  # stays in the accumulator across row-local scopes.
+  widths_differ <- function(nm, width) {
+    last(op(
+      "reduce",
+      v(nm),
+      list(
+        v("accumulator.0"),
+        op(
+          "or",
+          v("accumulator.1"),
+          op("!==", count(v("current")), v("accumulator.0"))
+        )
+      ),
+      list(width, FALSE)
+    ))
+  }
+  if (rule[["kind"]] == "ColumnCountMatches") {
+    nm <- rule[["matrix"]]
+    width <- rows(rule[["values"]])
+    return(op(
+      "and",
+      present(nm),
+      present(rule[["values"]]),
+      op(
+        "if",
+        present(paste0(nm, ".columns")),
+        op("!==", count(v(paste0(nm, ".columns"))), width),
+        widths_differ(nm, width)
+      )
     ))
   }
   if (rule[["kind"]] == "FactorLevelsMatch") {
@@ -237,21 +351,6 @@ result_relation_logic <- function(rule) {
   nm <- rule[["probabilities"]]
   lev <- paste0(rule[["outcome"]], ".levels")
   width <- op("if", op("===", count(v(lev)), 2L), 1L, count(v(lev)))
-  reduced <- op(
-    "reduce",
-    v(nm),
-    list(
-      v("accumulator.0"),
-      op(
-        "or",
-        v("accumulator.1"),
-        op("!==", count(v("current")), v("accumulator.0"))
-      )
-    ),
-    list(width, FALSE)
-  )
-  # Keep the expected width in the accumulator across row-local scopes.
-  failed <- last(reduced)
   op(
     "and",
     present(nm),
@@ -260,7 +359,7 @@ result_relation_logic <- function(rule) {
       "if",
       present(paste0(nm, ".columns")),
       op("!==", count(v(paste0(nm, ".columns"))), width),
-      failed
+      widths_differ(nm, width)
     )
   )
 }

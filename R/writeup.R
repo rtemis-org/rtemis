@@ -10,8 +10,6 @@
 # value, its formatted text and its source and returns the `{key}` token;
 # citations enter only through `writeup_cite_package()` and
 # `writeup_cite_method()`.
-#
-# spec: rtemis/writeup
 
 # %% writeup.Supervised ----
 method(writeup, Supervised) <- function(
@@ -53,6 +51,7 @@ writeup_supervised <- function(
   confidence_level,
   include_hyperparameters = NULL
 ) {
+  check_task_supported(x@type, "writeup", supported = REVIEWED_TYPES)
   rv <- review(x, confidence_level = confidence_level)
   ctx <- writeup_context(x, rv)
   check_include_hyperparameters(include_hyperparameters, ctx)
@@ -100,7 +99,7 @@ writeup_supervised <- function(
 # %% Collector ----
 
 # %% writeup_collector ----
-#' Accumulate the values, references and unrecorded items of a writeup
+#' Accumulate the values, references, and unrecorded items of a writeup
 #'
 #' @return Environment with `values`, `references` and `not_reported`.
 #'
@@ -327,7 +326,7 @@ writeup_section <- function(part, heading, paragraphs) {
 # %% Text helpers ----
 
 # %% writeup_list ----
-# Join items as "a", "a and b", or "a, b and c".
+# Join items as "a", "a and b", or "a, b, and c".
 writeup_list <- function(items, conjunction = "and") {
   n <- length(items)
   if (n == 0L) {
@@ -337,7 +336,7 @@ writeup_list <- function(items, conjunction = "and") {
   } else {
     paste0(
       paste(items[-n], collapse = ", "),
-      " ",
+      if (n > 2L) ", " else " ",
       conjunction,
       " ",
       items[[n]]
@@ -817,7 +816,8 @@ method(writeup_selection, GLMNETHyperparameters) <- function(
   )
 } # /rtemis::writeup_selection.GLMNETHyperparameters
 
-method(writeup_selection, LightGBMHyperparameters) <- function(
+# %% writeup_boosting_selection ----
+writeup_boosting_selection <- function(
   hyperparameters,
   ctx,
   w
@@ -868,7 +868,10 @@ method(writeup_selection, LightGBMHyperparameters) <- function(
     )
   }
   list(tuning = text, collected = "nrounds")
-} # /rtemis::writeup_selection.LightGBMHyperparameters
+} # /rtemis::writeup_boosting_selection
+
+method(writeup_selection, LightGBMHyperparameters) <- writeup_boosting_selection
+method(writeup_selection, XGBoostHyperparameters) <- writeup_boosting_selection
 
 # %% writeup_hal_selection ----
 writeup_hal_selection <- function(hyperparameters, nfolds) {

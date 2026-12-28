@@ -11,8 +11,6 @@
 # naming a row of the references table. Rendering replaces the tokens, so each
 # number in the text traces to its source, and `ai_writeup()` can reword a
 # template while the numbers stay those of the model.
-#
-# spec: rtemis/writeup
 
 # %% WRITEUP_PARTS ----
 WRITEUP_PARTS <- c("methods", "results")
@@ -145,7 +143,7 @@ WriteupSection <- schema_class(
 #' trained supervised model, with the values and references the text uses and
 #' the review it draws on.
 #'
-#' @field algorithm Character \{"GLM", "GAM", "GLMNET", "GLMTree", "SPLS", "MARS", "LinearSVM", "RadialSVM", "CART", "Ranger", "LightCART", "LightRF", "LightGBM", "LightRuleFit", "BART", "Isotonic", "MLP", "TabNet", "KNN", "HAL", "MonotonicHAL", "LINAD", "LINADForest", "NNLS", "SuperLearner", "ModalityStacking", "ConditionalSuperLearner"\}:
+#' @field algorithm Character \{"GLM", "GAM", "GLMNET", "GLMTree", "SPLS", "MARS", "LinearSVM", "RadialSVM", "CART", "Ranger", "LightCART", "LightRF", "LightGBM", "LightRuleFit", "BART", "Isotonic", "MLP", "TabNet", "KNN", "HAL", "MonotonicHAL", "LINAD", "LINADForest", "NNLS", "SuperLearner", "ModalityStacking", "ConditionalSuperLearner", "AFT", "XGBoost", "LogisticCalibration"\}:
 #'   Algorithm of the model.
 #' @field type Character \{"Regression", "Classification"\}: Kind of supervised
 #'   learning.
@@ -173,8 +171,8 @@ SupervisedWriteup <- schema_class(
       description = "Algorithm identifier of the model."
     ),
     type = prop_string(
-      SUPERVISED_TYPES[[1L]],
-      enum = SUPERVISED_TYPES,
+      REVIEWED_TYPES[[1L]],
+      enum = REVIEWED_TYPES,
       description = "Kind of supervised learning the model performs."
     ),
     review = prop_object(

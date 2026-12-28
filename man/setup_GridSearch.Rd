@@ -29,13 +29,14 @@ combinations. Required when \code{search_type} is \code{"randomized"}; must be l
 \item{metrics_aggregate_fn}{Character: Name of function to use to aggregate error metrics.}
 
 \item{metric}{Optional Character: Metric to minimize or maximize. NULL sets
-it from the outcome type.}
+it from the outcome type: \code{balanced_accuracy} for classification, \code{mse} for
+regression, and \code{integrated_brier_score} for survival.}
 
 \item{maximize}{Optional Logical: If TRUE, maximize \code{metric}, otherwise
 minimize it. NULL maximizes \code{accuracy}, \code{balanced_accuracy}, \code{sensitivity},
-\code{specificity}, \code{ppv}, \code{npv}, \code{f1}, \code{auc}, \code{rsq} and \code{Concordance}, and
-minimizes every other metric, including \code{mae}, \code{mse}, \code{rmse} and
-\code{brier_score}.}
+\code{specificity}, \code{ppv}, \code{npv}, \code{f1}, \code{auc}, \code{rsq}, and \code{concordance}, and
+minimizes every other metric, including \code{mae}, \code{mse}, \code{rmse},
+\code{brier_score}, and \code{integrated_brier_score}.}
 }
 \value{
 A \code{GridSearchConfig} object.

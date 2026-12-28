@@ -88,7 +88,7 @@ setup_MLP(
 
 \item{beta2}{Optional Numeric [0, 1): Exponential decay rate of the second moment estimate. Applies to the adam and adamw optimizers.}
 
-\item{eps}{Optional Numeric (0, Inf): Term added to the denominator for numerical stability. Applies to the adam, adamw and rmsprop optimizers.}
+\item{eps}{Optional Numeric (0, Inf): Term added to the denominator for numerical stability. Applies to the adam, adamw, and rmsprop optimizers.}
 
 \item{momentum}{Optional Numeric [0, Inf): Momentum factor. Applies to the sgd and rmsprop optimizers.}
 
@@ -98,7 +98,7 @@ setup_MLP(
 
 \item{loss}{Optional Character \{"mse", "l1", "smooth_l1", "cross_entropy"\}: Training objective. NULL sets it from the outcome type.}
 
-\item{seed}{Optional Integer: Random seed for weight initialization, dropout and batch shuffling.}
+\item{seed}{Optional Integer: Random seed for weight initialization, dropout, and batch shuffling.}
 
 \item{num_workers}{Integer [0, Inf): Subprocesses used to load batches.}
 
@@ -112,7 +112,7 @@ Setup hyperparameters for MLP (Multilayer Perceptron) training.
 }
 \details{
 A fully connected feedforward network built and trained with \code{torch}, for
-regression, binary and multiclass classification.
+regression and for binary and multiclass classification.
 
 \strong{Architecture.} Give the hidden layers directly with \code{hidden_units} --
 \code{c(256L, 128L, 64L)} is three layers of those widths -- or leave it NULL and

@@ -167,6 +167,21 @@ regression_metric_columns <- function() {
 }
 
 
+# %% survival_metric_columns ----
+# The survival metric set, declared once, as for regression.
+survival_metric_columns <- function() {
+  list(
+    integrated_brier_score = prop_metric(
+      min = 0,
+      description = "Brier score of the predicted survival, weighted for censoring and averaged over time from 0 to the horizon."
+    ),
+    concordance = prop_rate(
+      description = "Harrell's concordance index: share of comparable pairs in which the higher risk score has the earlier event."
+    )
+  )
+}
+
+
 # %% classification_overall_columns ----
 # Which columns are present depends on the task: multiclass gets the three
 # always-present ones, binary adds the positive class's rates, and the
@@ -366,6 +381,118 @@ method(print, RegressionMetrics) <- function(
   cat(repr(x, pad = pad, output_type = output_type))
   invisible(x)
 } # /rtemis::print.RegressionMetrics
+
+
+# %% SurvivalMetrics ----
+#' @title SurvivalMetrics
+#'
+#' @description
+#' Metrics subclass for survival models.
+#'
+#' @field metrics data.frame: One row with `integrated_brier_score` and
+#'   `concordance`.
+#' @field horizon Optional Numeric: Last time the Brier score is integrated to.
+#' @field time_unit Optional Character: Unit of `horizon`.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+SurvivalMetrics <- schema_class(
+  name = "SurvivalMetrics",
+  parent = Metrics,
+  properties = list(
+    metrics = prop_state(prop_table(
+      columns = survival_metric_columns(),
+      nullable = TRUE,
+      description = "Survival metrics, one row."
+    )),
+    horizon = prop_state(prop_float(
+      NULL,
+      exclusive_min = 0,
+      nullable = TRUE,
+      description = "Last time the Brier score is integrated to."
+    )),
+    time_unit = prop_state(prop_string(
+      NULL,
+      enum = SURVIVAL_TIME_UNITS,
+      nullable = TRUE,
+      description = "Unit of the horizon. Unset when not stated."
+    ))
+  ),
+  constructor = function(
+    integrated_brier_score,
+    concordance,
+    horizon = NULL,
+    time_unit = NULL,
+    sample = NULL
+  ) {
+    new_object(
+      Metrics(sample = sample),
+      metrics = data.frame(
+        integrated_brier_score = integrated_brier_score,
+        concordance = concordance
+      ),
+      horizon = horizon,
+      time_unit = time_unit
+    )
+  },
+  publication = SchemaPublication(
+    role = "document",
+    slug = "survivalmetrics",
+    title = "rtemis SurvivalMetrics",
+    description = "Survival metrics for one sample: a single-row table of the integrated Brier score and the concordance index, with the last time the Brier score is integrated to. Every cell is nullable, a metric being undefined for some samples.",
+    order = 35L,
+    kind = "report"
+  )
+) # /rtemis::SurvivalMetrics
+
+
+# %% repr.SurvivalMetrics ----
+method(repr, SurvivalMetrics) <- function(
+  x,
+  pad = 0L,
+  output_type = NULL
+) {
+  paste0(
+    repr_S7name(
+      paste(c(x@sample, "Survival Metrics"), collapse = " "),
+      pad = pad,
+      output_type = output_type
+    ),
+    repr_ls(
+      label_metric_df(x@metrics),
+      print_class = FALSE,
+      print_df = TRUE,
+      pad = pad,
+      output_type = output_type
+    ),
+    if (!is.null(x@horizon)) {
+      paste0(
+        strrep(" ", pad),
+        italic(
+          paste0(
+            "Brier score integrated from 0 to ",
+            format_time(x@horizon, x@time_unit),
+            ".\n"
+          ),
+          output_type = output_type
+        )
+      )
+    }
+  )
+} # /rtemis::repr.SurvivalMetrics
+
+
+# %% print.SurvivalMetrics ----
+method(print, SurvivalMetrics) <- function(
+  x,
+  pad = 0L,
+  output_type = NULL,
+  ...
+) {
+  cat(repr(x, pad = pad, output_type = output_type))
+  invisible(x)
+} # /rtemis::print.SurvivalMetrics
 
 
 # %% ClassificationMetrics ----
@@ -636,6 +763,8 @@ method(repr, MetricsRes) <- function(
 ) {
   type <- if (S7_inherits(x, RegressionMetricsRes)) {
     "Regression"
+  } else if (S7_inherits(x, SurvivalMetricsRes)) {
+    "Survival"
   } else {
     "Classification"
   }
@@ -725,7 +854,7 @@ stored_fit_metrics <- function(x, sample, calibrated, new_data_hint = "") {
   class_name <- S7_class(x)@name
   if (calibrated) {
     abort(
-      "`calibrated = TRUE` applies to calibrated classifiers only; this is a ",
+      "`calibrated = TRUE` applies to calibrated models only; this is a ",
       class_name,
       " object.",
       class = c("rtemis_value_error", "rtemis_input_error")
@@ -799,6 +928,37 @@ RegressionMetricsRes <- schema_class(
 ) # /rtemis::RegressionMetricsRes
 
 
+# %% SurvivalMetricsRes ----
+#' @author EDG
+#' @noRd
+SurvivalMetricsRes <- schema_class(
+  name = "SurvivalMetricsRes",
+  parent = MetricsRes,
+  properties = list(
+    res_metrics = prop_res_metrics(SurvivalMetrics),
+    mean_metrics = prop_mean_metrics(survival_metric_columns()),
+    sd_metrics = prop_sd_metrics(survival_metric_columns())
+  ),
+  constructor = function(sample, res_metrics) {
+    stacked <- do.call(rbind, lapply(res_metrics, function(x) x@metrics))
+    new_object(
+      MetricsRes(sample = sample),
+      res_metrics = res_metrics,
+      mean_metrics = vec2df(colMeans(stacked)),
+      sd_metrics = vec2df(sapply(stacked, sd))
+    )
+  },
+  publication = SchemaPublication(
+    role = "document",
+    slug = "survivalmetricsres",
+    title = "rtemis SurvivalMetricsRes",
+    description = "Survival metrics aggregated across resamples: each resample's metrics, plus their mean and standard deviation.",
+    order = 36L,
+    kind = "report"
+  )
+) # /rtemis::SurvivalMetricsRes
+
+
 #' @author EDG
 #' @noRd
 ClassificationMetricsRes <- schema_class(
@@ -843,6 +1003,47 @@ ClassificationMetricsRes <- schema_class(
     kind = "report"
   )
 ) # /rtemis::ClassificationMetricsRes
+
+
+# %% repr_prepost_metrics ----
+#' Metrics of one sample before and after calibration
+#'
+#' @param x `ClassificationMetrics` or `SurvivalMetrics` before calibration.
+#' @param x_cal Metrics of the same class after calibration.
+#'
+#' @return Character: Formatted text.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+repr_prepost_metrics <- function(x, x_cal, pad = 2L, output_type = NULL) {
+  if (S7_inherits(x, ClassificationMetrics)) {
+    return(repr_CalibratedClassificationMetrics(
+      x,
+      x_cal,
+      pad = pad,
+      output_type = output_type
+    ))
+  }
+  paste0(
+    repr_S7name(
+      paste(x@sample, "Survival Metrics (Pre => Post Calibration)"),
+      pad = pad,
+      output_type = output_type
+    ),
+    repr_ls(
+      as.list(label_metric_df(paste_dfs(
+        x@metrics,
+        x_cal@metrics,
+        sep = " => ",
+        decimal_places = 3L
+      ))),
+      print_class = FALSE,
+      pad = pad,
+      output_type = output_type
+    )
+  )
+} # /rtemis::repr_prepost_metrics
 
 
 # %% repr.CalibratedClassification ----
@@ -944,15 +1145,18 @@ repr_CalibratedClassificationMetrics <- function(
 } # /rtemis::repr_CalibratedClassification
 
 
-# %% repr.CalibratedClassificationResMetrics ----
-#' @param x `ClassificationMetricsRes` before calibration.
-#' @param x_cal `ClassificationMetricsRes` after calibration.
+# %% repr_prepost_metrics_res ----
+#' Resampled metrics of one sample before and after calibration
+#'
+#' @param x `ClassificationMetricsRes` or `SurvivalMetricsRes` before
+#' calibration.
+#' @param x_cal Metrics of the same class after calibration.
 #'
 #' @author EDG
 #'
 #' @keywords internal
 #' @noRd
-repr_CalibratedClassificationResMetrics <- function(
+repr_prepost_metrics_res <- function(
   x,
   x_cal,
   decimal_places = 2L,
@@ -961,7 +1165,8 @@ repr_CalibratedClassificationResMetrics <- function(
 ) {
   out <- repr_S7name(
     paste(
-      "Resampled Classification",
+      "Resampled",
+      if (S7_inherits(x, SurvivalMetricsRes)) "Survival" else "Classification",
       x@sample,
       "Metrics (Pre => Post Calibration)"
     ),
@@ -1001,10 +1206,13 @@ repr_CalibratedClassificationResMetrics <- function(
   names(post_strings) <- names(x_cal@mean_metrics)
 
   # Combine pre=>post
-  prepost_strings <- lapply(seq_along(pre_strings), function(i) {
-    paste(pre_strings[[i]], post_strings[[i]], sep = " => ")
-  })
-  names(prepost_strings) <- names(pre_strings)
+  prepost_strings <- sapply(
+    names(pre_strings),
+    function(name) {
+      paste(pre_strings[[name]], post_strings[[name]], sep = " => ")
+    },
+    simplify = FALSE
+  )
 
   out <- paste0(
     out,
@@ -1017,4 +1225,4 @@ repr_CalibratedClassificationResMetrics <- function(
     )
   )
   out
-} # /rtemis::repr_CalibratedClassificationResMetrics
+} # /rtemis::repr_prepost_metrics_res

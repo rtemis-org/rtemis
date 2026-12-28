@@ -11,6 +11,7 @@ class_matrix <- new_S3_class("matrix")
 class_POSIXct <- new_S3_class("POSIXct")
 class_data.table <- new_S3_class("data.table")
 class_lgb.Booster <- new_S3_class("lgb.Booster")
+class_xgb.Booster <- new_S3_class("xgb.Booster")
 # All internal methods support data.frame, data.table, and tbl_df.
 class_tabular <- new_union(class_data.frame, class_data.table)
 # Supervised learning model classes
@@ -20,6 +21,7 @@ class_glmnet <- new_S3_class("glmnet")
 class_cv.glmnet <- new_S3_class("cv.glmnet")
 class_stepfun <- new_S3_class("stepfun") # Isotonic regression
 class_rpart <- new_S3_class("rpart")
+class_survreg <- new_S3_class("survreg")
 class_ranger <- new_S3_class("ranger")
 class_svm <- new_S3_class("svm")
 class_tabnet_fit <- new_S3_class("tabnet_fit")
@@ -272,6 +274,12 @@ train_ <- new_generic(
 #' nothing to resolve. NULL means the host's defaults. It describes the
 #' prediction's machine and workload, never the ones the model was trained on.
 #'
+#' @details
+#' `predict()` finds a method that a backend registers only while the backend's
+#' namespace is loaded, which it is not where the model was read from a file or
+#' fitted by a worker. Such a method calls `check_dependencies()` first, which
+#' loads it.
+#'
 #' @return Predictions (class probabilities for classification, numeric for regression).
 #'
 #' @author EDG
@@ -291,6 +299,39 @@ predict_super <- new_generic(
     S7_dispatch()
   }
 ) # /rtemis::predict_super
+
+
+# %% survival_super ----
+#' Predict from a survival model (internal)
+#'
+#' Internal S7 generic that dispatches algorithm-specific survival prediction
+#' based on model class. Called through `predict_survival()`.
+#'
+#' @param model Fitted model object.
+#' @param newdata tabular data: New data for prediction.
+#' @param times Numeric: Increasing times to predict survival at.
+#' @param execution_config Optional `ExecutionConfig`: As for `predict_super()`.
+#' @param verbosity Integer: Verbosity level.
+#'
+#' @return `SurvivalPrediction` object. Its time unit is set by the caller.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+survival_super <- new_generic(
+  "survival_super",
+  "model",
+  function(
+    model,
+    newdata,
+    times,
+    execution_config = NULL,
+    verbosity = 0L
+  ) {
+    force_supplied()
+    S7_dispatch()
+  }
+) # /rtemis::survival_super
 
 
 # %% varimp_super ----
@@ -523,7 +564,9 @@ explain_super <- new_generic(
 #'
 #' @param x `Supervised` or `SupervisedRes` object.
 #' @param newdata tabular data: Cases to explain. Predictors only, in training
-#' order, as [stats::predict()] requires.
+#' order, as [stats::predict()] requires. For an algorithm that takes no missing
+#' values in training, a missing predictor that the model's `preprocessor`
+#' leaves is an error.
 #' @param background Optional tabular data: Cases the contributions are measured
 #' against, in the same shape as `newdata`. Required by every estimator that
 #' needs `E[x]` or a reference set, which is most of them; those abort with a
@@ -607,7 +650,7 @@ explain <- new_generic(
 #' **Which data calibrates.** `calibration` is a tabular dataset holding the
 #' predictors and the outcome, in training shape. Left NULL, a model trained
 #' with `dat_test` calibrates on that split, whose residuals it already stores:
-#' `train()` never fits, tunes or early-stops on `dat_test`. Nothing else is
+#' `train()` never fits, tunes, or early-stops on `dat_test`. Nothing else is
 #' assumed clean -- a validation split may have driven early stopping, and a
 #' model chosen by its test metric has used that split for selection, which
 #' nothing in the object records.
@@ -622,7 +665,9 @@ explain <- new_generic(
 #'
 #' @param x `Supervised` or `SupervisedRes` object.
 #' @param newdata tabular data: Cases to bound. Predictors only, in training
-#' order, as [stats::predict()] requires.
+#' order, as [stats::predict()] requires. For an algorithm that takes no missing
+#' values in training, a missing predictor that the model's `preprocessor`
+#' leaves is an error.
 #' @param calibration Optional tabular data: Calibration cases, predictors and
 #' outcome, in the shape `train()` was given. NULL uses the model's stored test
 #' split where it has one.
@@ -886,7 +931,7 @@ desc <- new_generic("desc", "x")
 #' validation and test samples when [train] received `dat_validation` and
 #' `dat_test`. A `SupervisedRes` model stores per-resample metrics for the
 #' training and test samples of each outer resample, with their mean and
-#' standard deviation. A calibrated classifier also stores the metrics of its
+#' standard deviation. A calibrated model also stores the metrics of its
 #' calibrated predictions, selected with `calibrated = TRUE`.
 #'
 #' A `Clustering` or `Decomposition` stores metrics for the data it was fitted
@@ -905,7 +950,7 @@ desc <- new_generic("desc", "x")
 #'   sample whose metrics to return. Required for `Supervised` and
 #'   `SupervisedRes` objects.
 #' @param calibrated Logical: If TRUE, return the metrics of the calibrated
-#'   predictions of a calibrated classifier.
+#'   predictions of a calibrated model.
 #'
 #' @return `Metrics` object for a `Supervised` model; `MetricsRes` object for a
 #'   `SupervisedRes` model; `ClusteringMetrics` or `DecompositionMetrics`
@@ -947,8 +992,16 @@ get_metrics <- new_generic(
 #' validation and test samples when [train] received `dat_validation` and
 #' `dat_test`. A `SupervisedRes` model stores the training and test
 #' predictions of each outer resample. The training predictions are the model's
-#' fitted values, [stats::fitted()]. A calibrated classifier also stores its
+#' fitted values, [stats::fitted()]. A calibrated model also stores its
 #' calibrated predictions, selected with `calibrated = TRUE`.
+#'
+#' [calibrate] fits the calibration model of each outer resample of a
+#' `SupervisedRes` model with resampling, on the test predictions of that outer
+#' resample. With `calibrated = TRUE`, the test sample holds the cases each of
+#' these fits left out, and the training sample the cases it was fitted on, so
+#' a case is in the training sample once per fit it entered. The rows follow the
+#' resamples of the calibration, an order other than that of the uncalibrated
+#' predictions.
 #'
 #' `sample = NULL` returns every stored sample, stacked in the order training,
 #' validation, test. The samples are the same ones [get_metrics()] stores
@@ -959,13 +1012,15 @@ get_metrics <- new_generic(
 #' @param sample Optional Character \{"training", "validation", "test"\}: The
 #'   sample whose predictions to return.
 #' @param calibrated Logical: If TRUE, return the calibrated predictions of a
-#'   calibrated classifier.
+#'   calibrated model.
 #'
 #' @return data.table with one row per case of each selected sample and the
 #'   columns `sample`; `resample`, the outer resample identifier, for a
 #'   `SupervisedRes` model; `true`; `predicted`; and, for a classifier, one
 #'   `prob_<class>` column per stored probability column: the positive class of
-#'   a binary classifier, every class of a multiclass one.
+#'   a binary classifier, every class of a multiclass one. A survival model has
+#'   `time`, `event`, `risk_score`, and `median_time` in place of `true` and
+#'   `predicted`.
 #'
 #' @author EDG
 #' @export
@@ -1168,7 +1223,7 @@ describe <- new_generic("describe", "x", function(x, verbosity = 1L, ...) {
 #' predictors' results case by case. Balanced accuracy and AUC are compared
 #' with their chance levels (1/K, 0.5) through their intervals:
 #' per-class binomial variances for balanced accuracy, the DeLong method for
-#' AUC. The Brier score, MSE and MAE are compared with a constant baseline
+#' AUC. The Brier score, MSE, and MAE are compared with a constant baseline
 #' (training proportion, training mean) through a paired t interval of the
 #' per-case loss reduction; the skill score is reported as a point estimate.
 #' An interval that cannot be computed -- too few cases, a class absent from
@@ -1196,7 +1251,7 @@ describe <- new_generic("describe", "x", function(x, verbosity = 1L, ...) {
 #' logistic regression (events per variable; see References), reported for
 #' context.
 #'
-#' Preprocessing, decomposition and tuning inside `train()` are fitted on the
+#' Preprocessing, decomposition, and tuning inside `train()` are fitted on the
 #' training cases of each split and only applied to its test cases. Steps
 #' taken before the data is passed to `train()` -- selecting predictors or
 #' transforming cases using all the data, or choosing among models by their
@@ -1351,8 +1406,8 @@ ai_review <- new_generic(
 #'
 #' @description
 #' Describe a trained supervised model as the Methods and Results sections of
-#' a paper: the data, preprocessing, algorithm and settings, tuning, evaluation
-#' design, performance measures and statistical methods, and software, then
+#' a paper: the data, preprocessing, algorithm with its settings, tuning, evaluation
+#' design, performance measures, statistical methods, and software, then
 #' the sample, performance with its uncertainty, the comparison with a
 #' baseline, and the hyperparameters tuning selected.
 #'
@@ -1634,7 +1689,7 @@ method(to_json, S7_object) <- function(x, ...) {
 # %% to_markdown ----
 #' Render a report as Markdown
 #'
-#' Render a writeup, review or AI review as Markdown, the text [write_text]
+#' Render a writeup, review, or AI review as Markdown, the text [write_text]
 #' writes to a file and rtemislive displays. Top-level sections are `##`
 #' headings, so the text can be placed under a title of the reader's choosing.
 #'
@@ -1926,50 +1981,93 @@ get_factor_names <- function(x) {
 
 
 # %% calibrate ----
-#' Calibrate `Classification` & `ClassificationRes` Models
+#' Calibrate Supervised Models
 #'
 #' @description
-#' Generic function to calibrate binary classification models.
+#' Fit a calibrator, which corrects the predicted probabilities of a binary
+#' classification model or the survival probabilities of a survival model, on
+#' cases that the model was not trained on.
 #'
-#' @param x `Classification` or `ClassificationRes` object to calibrate.
+#' @param x `Classification`, `Survival`, `ClassificationRes`, or `SurvivalRes`
+#' object: Model to calibrate, as `train()` returned it.
 #' @param hyperparameters Optional `Hyperparameters` object: Setup using one of
-#' `setup_*` functions. Defines the algorithm used to train the calibration
-#' model. NULL uses [setup_Isotonic].
+#' the `setup_*` functions. Defines the algorithm of the calibrator.
+#' NULL uses [setup_LogisticCalibration] for a classification with fewer than
+#' 1,000 calibration cases, [setup_Isotonic] for one with 1,000 or more, and
+#' [setup_AFT] for a survival model.
 #' @param execution_config Optional `ExecutionConfig` object: Setup using
 #' [setup_SerialExecution], [setup_FutureExecution] or [setup_MiraiExecution].
-#' The calibration models are trained under it. NULL trains them serially.
+#' The calibrators are trained under it. NULL trains them serially.
 #' @param verbosity Integer: Verbosity level.
+#' @param calibration Optional tabular data: Calibration cases, predictors and
+#' outcome, in the shape `train()` was given. Pass it by name. It is NULL for a
+#' resampled model, and for a classification whose cases are given as
+#' `predicted_probabilities` and `true_labels`.
 #' @param ... Additional arguments passed to specific methods.
 #'
 #' @section Method-specific parameters:
 #'
-#' **For `Classification` objects:**
-#' * `predicted_probabilities`: Numeric vector of the positive class's
-#'   predicted probabilities, one per case
-#' * `true_labels`: Factor of true class labels
+#' **For `Classification` objects,** in place of `calibration`:
+#' * `predicted_probabilities`: Numeric vector: Predicted probability of the
+#'   positive class, one per case.
+#' * `true_labels`: Factor: Outcome of the same cases in the same order. Its
+#'   levels are those of the training outcome.
 #'
-#' **For `ClassificationRes` objects:**
-#' * `resampler_config`: `ResamplerConfig` object for calibration training
-#' * `train_verbosity`: Integer controlling calibration model training output
+#' Neither the order of the cases nor the model that predicted them can be
+#' checked in these two vectors. `calibration` rules out both mistakes, since
+#' `calibrate()` predicts the cases itself.
+#'
+#' **For `ClassificationRes` and `SurvivalRes` objects:**
+#' * `resampler_config`: `ResamplerConfig` object: Resampling of the test cases
+#'   of each model, on which its calibrators are trained and assessed.
+#' * `train_verbosity`: Integer: Verbosity level of the calibrators' training.
 #'
 #' @details
-#' The goal of calibration is to adjust the predicted probabilities of a binary classification
-#' model so that they better reflect the true probabilities (i.e. empirical risk) of the positive
-#' class.
+#' **Classification.** The calibrator is trained on the predicted probability of
+#' the positive class with the observed class, so that a calibrated probability
+#' matches the observed frequency. The outcome must have two classes.
+#'
+#' **Survival.** The calibrator is a survival model trained on the risk score
+#' with the observed outcome. Its survival curves, median times, and risk scores
+#' are the calibrated prediction. A calibrated curve depends on the risk score
+#' alone.
+#'
+#' **Three sets of cases.** The model is trained on the first set, the
+#' calibrator on the second, and both are assessed on the third. The training
+#' set of `x` is refused as calibration cases, because a model fits it more
+#' closely than new cases. The test set of `x` can calibrate it, but cannot also
+#' assess it: the result then has no calibrated test metrics. Both are
+#' recognized where the cases are the whole set in its order.
+#'
+#' **Resampled models.** Each model is calibrated on its own test cases, with a
+#' calibrator that is itself resampled. The calibrated metrics of a resample
+#' describe all of its test cases, each calibrated by a fit that did not use it.
+#'
+#' The result records the algorithm (`@calibrator`), and for a single model the
+#' number of calibration cases (`@n_calibration`) and the fingerprint of
+#' `calibration` (`@calibration_fingerprint`).
 #'
 #' @section Choosing a calibrator:
 #'
 #' A calibration map must be monotonic non-decreasing. A map that reorders
 #' scores changes the ranking of the predictions, and so changes AUC; a
-#' non-decreasing one cannot. [available_calibration] lists the algorithms
-#' that carry that guarantee. Any other `Hyperparameters` object is accepted
-#' and trained like any other model, and the map is then unconstrained.
+#' non-decreasing one cannot. [available_calibration] lists the classification
+#' algorithms that carry that guarantee. Any other `Hyperparameters` object is
+#' accepted and trained like any other model, and the map is then unconstrained.
 #'
-#' * [setup_Isotonic] (the default) fits isotonic regression. The map is a step
-#'   function, so it merges nearby scores into ties, which moves AUC slightly
-#'   in either direction. Fitted probabilities are held at least `1 / (2 * n)`
-#'   away from 0 and 1, `n` being the number of calibration cases, so a block
-#'   of uniformly labelled cases does not assert certainty.
+#' * [setup_Isotonic], the default for a classification with 1,000 or more
+#'   calibration cases, fits isotonic regression. The map is a step function,
+#'   so it merges nearby scores into ties, which moves AUC slightly in either
+#'   direction. It corrects a distortion of any monotonic shape and needs many
+#'   cases: with a few hundred, it can make probabilities that were nearly
+#'   calibrated less accurate. Fitted probabilities are held at least `1 / (2 * n)` away
+#'   from 0 and 1, `n` being the number of calibration cases, so a block of
+#'   uniformly labeled cases does not assert certainty.
+#' * [setup_LogisticCalibration], the default for a classification with fewer
+#'   than 1,000 calibration cases, fits a shift and a slope on the log-odds of
+#'   the probability. Two estimated values need fewer cases than isotonic
+#'   regression. It corrects probabilities that are too extreme, too moderate,
+#'   or wrong in their overall frequency, and no distortion of another shape.
 #' * [setup_MonotonicHAL] fits a monotonic Highly Adaptive Lasso on the logit
 #'   scale. At its default `smoothness_orders = 1` the map is continuous and
 #'   strictly increasing, so it preserves AUC exactly -- but the constraint
@@ -1977,54 +2075,59 @@ get_factor_names <- function(x) {
 #'   costs accuracy whenever the correction needed is concave.
 #'   `smoothness_orders = 0` with `penalized = FALSE` lifts that restriction,
 #'   at the cost of ties and a markedly slower fit.
+#' * [setup_AFT], the default for a survival model, is linear in the risk score,
+#'   so it keeps the order of the cases. A tree or a forest of the risk score
+#'   does not.
 #'
-#' In rtemis benchmarks, no monotonic lasso configuration was uniformly more
-#' accurate than isotonic regression, and each was several times slower.
-#' `data-raw/benchmark_calibrators.R` reproduces the comparison.
+#' The number of calibration cases is that of `calibration` or `true_labels`,
+#' and for a resampled model that of its smallest test set, so that one
+#' algorithm calibrates all its models. The limit comes from a benchmark on
+#' public data sets, `data-raw/benchmark_calibrators.R` in the source
+#' repository: logistic calibration had the lower mean Brier score with up to
+#' 500 cases, and isotonic regression with 1,000 or more, where the difference
+#' was smaller. For a survival model, `data-raw/benchmark_survival_calibrators.R`
+#' found mean integrated Brier scores within 0.001 of each other for the
+#' distributions "weibull", "lognormal", and "loglogistic" of [setup_AFT] and for
+#' a Cox model of the risk score, with 100 to 1,000 cases.
 #'
-#' The calibrator that ran is recorded on the returned object's `@calibrator`
-#' property, is shown by `print()`, and is serialized by `to_json()`.
-#'
-#' @return Calibrated model object.
+#' @return `CalibratedClassification`, `CalibratedSurvival`,
+#' `CalibratedClassificationRes`, or `CalibratedSurvivalRes` object, whose
+#' `predict()` returns calibrated predictions.
 #'
 #' @author EDG
 #' @export
 #' @examples
-#' # --- Calibrate Classification ---
-#' dat <- iris[51:150, ]
-#' res <- resample(dat)
-#' dat[["Species"]] <- factor(dat[["Species"]])
-#' dat_train <- dat[res[[1]], ]
-#' dat_test <- dat[-res[[1]], ]
-#'
-#' # Train GLM on a training/test split
-#' mod_c_glm <- train(
-#'   x = dat_train,
-#'   dat_test = dat_test,
+#' # --- Classification: training, calibration, and test cases ---
+#' set.seed(2026)
+#' dat <- data.frame(x1 = rnorm(300), x2 = rnorm(300))
+#' dat[["y"]] <- factor(rbinom(300, 1L, plogis(dat[["x1"]] - dat[["x2"]])))
+#' mod <- train(
+#'   dat[1:150, ],
+#'   dat_test = dat[226:300, ],
 #'   hyperparameters = setup_GLM()
 #' )
+#' mod_cal <- calibrate(mod, calibration = dat[151:225, ])
+#' mod_cal
 #'
-#' # Calibrate the `Classification` by defining `predicted_probabilities` and `true_labels`,
-#' # in this case using the training data, but it could be a separate calibration dataset.
-#' mod_c_glm_cal <- calibrate(
-#'   mod_c_glm,
-#'   predicted_probabilities = mod_c_glm[["predicted_prob_training"]][, 1L],
-#'   true_labels = mod_c_glm[["y_training"]]
-#' )
-#' mod_c_glm_cal
-#'
-#' # --- Calibrate ClassificationRes ---
-#'
-#' # Train GLM with cross-validation
-#' resmod_c_glm <- train(
-#'   x = dat,
+#' # --- Classification, resampled: no calibration data ---
+#' resmod <- train(
+#'   dat,
 #'   hyperparameters = setup_GLM(),
 #'   outer_resampling_config = setup_KFold(n_resamples = 3L)
 #' )
+#' calibrate(resmod)
 #'
-#' # Calibrate the `ClassificationRes` using the same resampling configuration as used for training.
-#' resmod_c_glm_cal <- calibrate(resmod_c_glm)
-#' resmod_c_glm_cal
+#' # --- Survival ---
+#' lung <- set_survival_outcome(
+#'   na.omit(survival::lung[, c("time", "status", "age", "sex", "ph.ecog")]) |>
+#'     transform(status = status == 2),
+#'   time = "time",
+#'   event = "status",
+#'   time_unit = "days"
+#' )
+#' surv <- train(lung[1:120, ], hyperparameters = setup_AFT())
+#' surv_cal <- calibrate(surv, calibration = lung[121:226, ])
+#' predict(surv_cal, features(lung[1:3, ]), times = c(180, 365))
 calibrate <- new_generic(
   "calibrate",
   ("x"),
@@ -2033,6 +2136,7 @@ calibrate <- new_generic(
     hyperparameters = NULL,
     execution_config = NULL,
     verbosity = 1L,
+    calibration = NULL,
     ...
   ) {
     force_supplied()

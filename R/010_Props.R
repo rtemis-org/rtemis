@@ -4827,8 +4827,7 @@ VALUE_ORIGINS <- c("user", "default", "derived", "tuned", "unset")
 #'
 #' A parallel map: values keep their plain shape, so a record stays diffable
 #' against a config and every reader of one can read the other. The property
-#' schemas use the same flat-plus-annotation design
-#' (`spec: rtemis/rtemis-types`).
+#' schemas use the same flat-plus-annotation design.
 #'
 #' Each field's permitted origins are narrowed by what it is: run state can only
 #' have been computed, and a value cannot be `"tuned"` unless it is tunable. The
@@ -5014,6 +5013,10 @@ tuning_schema <- function() {
         rows(
           classification_overall_columns(),
           CLASSIFICATION_OVERALL_REQUIRED
+        ),
+        rows(
+          survival_metric_columns(),
+          names(survival_metric_columns())
         )
       )
     )
@@ -5335,6 +5338,11 @@ S7_to_JSONSchema <- function(
       props
     ))
     required <- setdiff(names(properties), c("$schema", constants))
+  } else {
+    publication <- schema_publication(x)
+    if (!is.null(publication)) {
+      required <- c(required, publication@structural)
+    }
   }
   if (record) {
     # A nested config carries its own `origin`, so it is not covered here.

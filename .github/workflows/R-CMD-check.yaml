@@ -61,7 +61,7 @@ jobs:
         with:
           r-version: release
           use-public-rspm: true
-          extra-repositories: https://rtemis-org.r-universe.dev
+          extra-repositories: https://rtemis-org.r-universe.dev https://tlverse.r-universe.dev
       # A package that declares S7 classes holds the base-class validators of
       # the S7 it was built against. `=?source` builds the rtemis packages
       # against the S7 installed here; a package manager binary can predate it.

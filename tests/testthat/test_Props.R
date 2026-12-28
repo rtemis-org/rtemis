@@ -263,7 +263,18 @@ testthat::test_that("`vector = TRUE` is sugar for container 'array'", {
 
 # One value of the wrong R type, shaped for this spec's container.
 wrong_typed <- function(fields) {
-  bad <- if (fields[["type"]] == "string") 1L else "zzz"
+  # A union accepts the type of each of its alternatives.
+  types <- c(
+    fields[["type"]],
+    vapply(fields[["alternatives"]], \(x) x[["type"]], character(1L))
+  )
+  bad <- if (!"string" %in% types) {
+    "zzz"
+  } else if (!any(c("integer", "number") %in% types)) {
+    1L
+  } else {
+    TRUE
+  }
   if (
     !is.null(fields[["items"]]) && fields[["items"]][["container"]] != "none"
   ) {

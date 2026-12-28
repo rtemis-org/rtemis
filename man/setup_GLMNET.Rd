@@ -43,6 +43,8 @@ Setup hyperparameters for GLMNET training.
 }
 \details{
 Get more information from \link[glmnet:glmnet]{glmnet::glmnet}.
+
+For a survival outcome, an unset \code{family} fits a Cox proportional hazards model.
 }
 \examples{
 glm_hyperparams <- setup_GLMNET(alpha = 1, ifw = TRUE)

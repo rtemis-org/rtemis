@@ -58,6 +58,9 @@ Setup hyperparameters for CART training.
 }
 \details{
 Get more information from \link[rpart:rpart]{rpart::rpart} and \link[rpart:rpart.control]{rpart::rpart.control}.
+
+For a survival outcome, \code{method = "auto"} fits an exponential survival tree, whose leaves
+estimate an event rate relative to the whole sample.
 }
 \examples{
 cart_hyperparams <- setup_CART(cp = 0.01, maxdepth = 10L, ifw = TRUE)

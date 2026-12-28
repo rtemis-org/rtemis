@@ -111,10 +111,97 @@ schema_rule_cases <- function() {
     arguments[[field]] <- ""
     add("DataFingerprint", arguments)
   }
+  # `day` is a part of `days` and another column.
+  for (time in c("days", "day")) {
+    for (event in c("days", "died")) {
+      add(
+        "SurvivalOutcomeConfig",
+        list(time = time, event = event),
+        expected = time != event
+      )
+    }
+  }
   for (path in c("data.parquet", "")) {
     for (hash in c("aabb", "")) {
       add("DataRef", list(path = path, hash = hash))
     }
   }
   cases
+}
+
+
+# Column roles of a config, with the rules each combination violates. Kept apart
+# from `schema_rule_cases()`: a config refers to other schemas, which its
+# standalone schema leaves unresolved.
+config_role_cases <- function() {
+  survival <- list(time = "days", event = "died")
+  # A substring of a column's name is another column.
+  roles <- expand.grid(
+    outcome = 1:3,
+    features = 1:5,
+    weights = 1:5,
+    positive_class = 1:2
+  )
+  outcomes <- list(NULL, "y", survival)
+  features <- list(NULL, "a", c("a", "days"), c("died", "a"), c("a", "y"))
+  weights <- list(NULL, "w", "died", "y", "day")
+  positives <- list(NULL, "yes")
+  lapply(seq_len(nrow(roles)), function(i) {
+    outcome <- outcomes[[roles[["outcome"]][[i]]]]
+    document <- list(
+      outcome = outcome,
+      features = features[[roles[["features"]][[i]]]],
+      weights = weights[[roles[["weights"]][[i]]]],
+      positive_class = positives[[roles[["positive_class"]][[i]]]]
+    )
+    is_survival <- is.list(outcome)
+    columns <- unlist(outcome, use.names = FALSE)
+    list(
+      document = document,
+      violated = c(
+        superconfig.outcome.weights = !is_survival &&
+          any(document[["weights"]] %in% columns),
+        superconfig.survival.weights = is_survival &&
+          any(document[["weights"]] %in% columns),
+        superconfig.survival.features = is_survival &&
+          any(document[["features"]] %in% columns),
+        `superconfig.survival.positive-class` = is_survival &&
+          !is.null(document[["positive_class"]])
+      )
+    )
+  })
+}
+
+
+# The role properties and rule clauses of the published config schema, with the
+# schema of the survival outcome in full: Ajv has no store to resolve the
+# published reference from.
+config_role_schema <- function(schema) {
+  properties <- schema[["properties"]][c(
+    "outcome",
+    "features",
+    "weights",
+    "positive_class"
+  )]
+  object <- vapply(
+    properties[["outcome"]][["anyOf"]],
+    function(x) !is.null(x[["$ref"]]),
+    logical(1L)
+  )
+  stopifnot(sum(object) == 1L)
+  properties[["outcome"]][["anyOf"]][[which(object)]] <- S7_to_JSONSchema(
+    SurvivalOutcomeConfig,
+    base = family_base(SurvivalOutcomeConfig),
+    id = "https://example.org/outcome/schema.json"
+  )[c("type", "properties", "required", "additionalProperties")]
+  list(
+    type = "object",
+    properties = properties,
+    allOf = Filter(
+      function(x) {
+        startsWith(as.character(x[["$comment"]] %||% ""), "superconfig.")
+      },
+      schema[["allOf"]]
+    )
+  )
 }

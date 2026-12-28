@@ -140,6 +140,7 @@ method(predict_super, class_gam) <- function(
   execution_config = NULL,
   verbosity = 0L
 ) {
+  check_dependencies("mgcv")
   out <- predict(object = model, newdata = newdata, type = "response")
   if (model[["family"]][["family"]] == "binomial") {
     # mgvc::predict.gam returns an array of 1 dimension that causes errors during type-checking.
@@ -203,6 +204,7 @@ method(varimp_super, class_gam) <- function(model) {
 #' @keywords internal
 #' @noRd
 method(se_super, class_gam) <- function(model, newdata) {
+  check_dependencies("mgcv")
   if (identical(model[["family"]][["family"]], "multinom")) {
     return(NULL)
   }

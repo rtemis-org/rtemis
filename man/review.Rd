@@ -47,7 +47,7 @@ common training class by the exact McNemar test, which pairs the two
 predictors' results case by case. Balanced accuracy and AUC are compared
 with their chance levels (1/K, 0.5) through their intervals:
 per-class binomial variances for balanced accuracy, the DeLong method for
-AUC. The Brier score, MSE and MAE are compared with a constant baseline
+AUC. The Brier score, MSE, and MAE are compared with a constant baseline
 (training proportion, training mean) through a paired t interval of the
 per-case loss reduction; the skill score is reported as a point estimate.
 An interval that cannot be computed -- too few cases, a class absent from
@@ -75,7 +75,7 @@ after preprocessing and decomposition. Its threshold is a rule of thumb from
 logistic regression (events per variable; see References), reported for
 context.
 
-Preprocessing, decomposition and tuning inside \code{train()} are fitted on the
+Preprocessing, decomposition, and tuning inside \code{train()} are fitted on the
 training cases of each split and only applied to its test cases. Steps
 taken before the data is passed to \code{train()} -- selecting predictors or
 transforming cases using all the data, or choosing among models by their

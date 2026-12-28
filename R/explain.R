@@ -130,7 +130,7 @@ aggregate_one_hot <- function(phi, one_hot_levels) {
 #' encoded columns to `xnames`, undoing the algorithm-internal preprocessor;
 #' and `xnames` to the columns the user supplied, undoing theirs.
 #'
-#' A decomposition stops the second hop. PCA, ICA and NMF are linear and their
+#' A decomposition stops the second hop. PCA, ICA, and NMF are linear and their
 #' loadings could carry an attribution back to the inputs, but that is a
 #' different operation from summing an expansion, and the manifold methods
 #' admit none at all, so attribution ends at the components.
@@ -251,6 +251,51 @@ check_shap_linear <- function(estimator, perturbation, algorithm) {
   }
   invisible(NULL)
 } # /rtemis::check_shap_linear
+
+
+# %% check_shap_tree ----
+#' Refuse an estimator or value function a tree backend does not compute
+#'
+#' The contributions of a tree are path-dependent: coalitions are weighted by
+#' the training coverage recorded in the tree, which is a conditional value
+#' function and takes no background. An interventional answer needs a background
+#' and a different estimator, so a request for one is refused.
+#'
+#' @param estimator Character: Resolved estimator.
+#' @param perturbation Character: Resolved value function.
+#' @param algorithm Character: Algorithm name, for the message.
+#'
+#' @return NULL, invisibly.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+check_shap_tree <- function(estimator, perturbation, algorithm) {
+  if (!identical(estimator, "TreeSHAP")) {
+    rtemis.core::abort(
+      "`estimator` must be \"TreeSHAP\" for the exact explanation of a model ",
+      "trained with ",
+      algorithm,
+      ", not \"",
+      estimator,
+      "\".",
+      class = c("rtemis_unsupported_error", "rtemis_input_error")
+    )
+  }
+  if (!identical(perturbation, "conditional")) {
+    rtemis.core::abort(
+      "`perturbation` must be \"conditional\" for the TreeSHAP explanation of ",
+      "a model trained with ",
+      algorithm,
+      ", not \"",
+      perturbation,
+      "\".\nUse `setup_SHAP(perturbation = \"conditional\")`, or ",
+      "`setup_SHAP(estimator = \"kernel\", perturbation = \"interventional\")`.",
+      class = c("rtemis_unsupported_error", "rtemis_input_error")
+    )
+  }
+  invisible(NULL)
+} # /rtemis::check_shap_tree
 
 
 # %% collapse_by_term ----
@@ -763,6 +808,7 @@ method(explain, Supervised) <- function(
   verbosity = 1L,
   ...
 ) {
+  check_task_supported(x@type, "explain")
   check_inherits(newdata, "data.frame")
   if (is.null(config)) {
     config <- setup_SHAP()
@@ -793,7 +839,13 @@ method(explain, Supervised) <- function(
   # Both go through the same pipeline as `predict()`: contributions computed
   # from differently transformed features than the predictions they decompose
   # would be silently mismatched.
-  features <- supervised_features(x, newdata, verbosity = 0L)
+  # A contribution is a part of a prediction, so each case needs one.
+  features <- supervised_features(
+    x,
+    newdata,
+    verbosity = 0L,
+    complete = TRUE
+  )
   bg <- shap_background(x, background, config, verbosity = verbosity)
 
   computed <- if (identical(estimator, "KernelSHAP")) {
@@ -1007,6 +1059,7 @@ method(explain, SupervisedRes) <- function(
   type = c("avg", "all"),
   ...
 ) {
+  check_task_supported(x@type, "explain")
   type <- match_arg(type, c("avg", "all"))
   msg(
     "Explaining ",
@@ -1222,7 +1275,10 @@ supervised_outputs <- function(object, features) {
 #' `approach` was asked for, so the value function is always explicit.
 #'
 #' Not exact: shapr samples coalitions and Monte Carlo samples within them, so
-#' `@exact` is FALSE even where the sampling happens to be exhaustive.
+#' `@exact` is FALSE even where the sampling happens to be exhaustive. A model
+#' with one predictor is the exception. It has no coalitions, its predictor
+#' carries the whole deviation from the baseline under every value function, and
+#' shapr refuses it, so the contributions are computed here and are exact.
 #'
 #' @param object `Supervised` object.
 #' @param features tabular data: Cases to explain, already transformed.
@@ -1244,10 +1300,26 @@ kernel_shap <- function(
   config,
   verbosity = 1L
 ) {
-  check_dependencies("shapr")
   shap_require_background(background, "KernelSHAP")
   features <- as.data.frame(features)
   background <- as.data.frame(background)
+  if (ncol(features) == 1L) {
+    predicted <- supervised_outputs(object, features)
+    baseline <- unname(colMeans(supervised_outputs(object, background)))
+    return(list(
+      phi = lapply(seq_len(ncol(predicted)), function(k) {
+        matrix(
+          predicted[, k] - baseline[[k]],
+          ncol = 1L,
+          dimnames = list(NULL, names(features))
+        )
+      }),
+      baseline = baseline,
+      predicted = predicted,
+      exact = TRUE
+    ))
+  }
+  check_dependencies("shapr")
   approach <- if (identical(perturbation, "interventional")) {
     # shapr's spelling of "do not condition", which is the interventional value
     # function. `@approach` is gated to conditional runs for this reason.
@@ -1670,7 +1742,13 @@ shap_background <- function(x, background, config, verbosity = 1L) {
       )
     }
   }
-  features <- supervised_features(x, background, verbosity = 0L)
+  features <- supervised_features(
+    x,
+    background,
+    verbosity = 0L,
+    where = "`background`",
+    complete = TRUE
+  )
   n <- config@background_n
   if (!is.null(n) && n < NROW(features)) {
     # `with_seed()` restores the caller's RNG state after the draw.

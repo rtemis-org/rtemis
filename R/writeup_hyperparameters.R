@@ -12,8 +12,6 @@
 # tuned or specified, and run state selected during fitting; the supplement
 # lists every hyperparameter that applies to the fit. Every cell is a template
 # of values-table tokens.
-#
-# spec: rtemis/writeup#hyperparameter-tables
 
 # %% WRITEUP_HP_ORIGIN_SOURCES ----
 # Record origin to table source.
@@ -87,6 +85,16 @@ method(hyperparameter_applies, LightCARTHyperparameters) <-
   lightgbm_hyperparameter_applies
 method(hyperparameter_applies, LightRuleFitHyperparameters) <-
   lightgbm_hyperparameter_applies
+
+method(hyperparameter_applies, XGBoostHyperparameters) <- function(
+  hyperparameters,
+  name,
+  selected
+) {
+  hyperparameter_in_effect(hyperparameters, name) &&
+    !(startsWith(name, "aft_") &&
+      !identical(hyperparameters[["objective"]], "survival:aft"))
+}
 
 method(hyperparameter_applies, MLPHyperparameters) <- function(
   hyperparameters,
