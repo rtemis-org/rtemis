@@ -28,6 +28,7 @@ REVIEW_CODES <- c(
   "SINGLE_SPLIT",
   "TEST_PRECISION",
   "ABSENT_TEST_CLASSES",
+  "NO_TEST_EVENTS",
   "FOLD_VARIATION",
   "DIM_P_GT_N",
   "FEW_CASES_PER_PREDICTOR",
@@ -39,6 +40,8 @@ REVIEW_CODES <- c(
   "BASELINE_AUC",
   "BASELINE_BRIER",
   "BASELINE_MSE",
+  "BASELINE_INTEGRATED_BRIER",
+  "BASELINE_CONCORDANCE",
   "GENERALIZATION_GAP",
   "TUNING_GRID_EDGE"
 )
@@ -56,14 +59,16 @@ REVIEW_BASELINE_OUTCOMES <- c("better", "worse", "indistinguishable")
 
 # %% REVIEW_BASELINE_REFERENCES ----
 # What a baseline comparison is against: the most common training class, the
-# chance level of a metric (1/K for balanced accuracy, 0.5 for AUC), the
-# training proportion of the positive class as a constant probability, or the
-# training mean.
+# chance level of a metric (1/K for balanced accuracy, 0.5 for AUC and
+# concordance), the training proportion of the positive class as a constant
+# probability, the training mean, or the Kaplan-Meier curve of the training
+# cases as the curve of every case.
 REVIEW_BASELINE_REFERENCES <- c(
   "majority_class",
   "chance",
   "training_prevalence",
-  "training_mean"
+  "training_mean",
+  "training_kaplan_meier"
 )
 
 # %% REVIEW_BASELINE_METHODS ----
@@ -102,6 +107,10 @@ REVIEW_PLAIN <- c(
   ABSENT_TEST_CLASSES = paste0(
     "Some outcome classes have no test cases, so performance on those ",
     "classes, and metrics that average over every class, cannot be assessed."
+  ),
+  NO_TEST_EVENTS = paste0(
+    "No test case is known to have had the event, so whether the model ranks ",
+    "cases by risk cannot be assessed."
   ),
   FOLD_VARIATION = paste0(
     "The data was split several times, each time training on one part and ",
@@ -163,6 +172,19 @@ REVIEW_PLAIN <- c(
     "Compares the model's prediction errors with those of predicting the ",
     "training mean for every case."
   ),
+  BASELINE_INTEGRATED_BRIER = paste0(
+    "Compares the predicted survival curves with one curve given to every ",
+    "case: the share of the training cases still free of the event at each ",
+    "time. The integrated Brier score is the mean squared difference between ",
+    "predicted survival and what happened, averaged over time; lower is ",
+    "better."
+  ),
+  BASELINE_CONCORDANCE = paste0(
+    "Concordance is the share of pairs of cases in which the case predicted ",
+    "to be at higher risk had the event first. Its chance level, reached by ",
+    "random risk scores, is 0.5. It says nothing about whether the predicted ",
+    "probabilities are correct."
+  ),
   GENERALIZATION_GAP = paste0(
     "The model performs better on its training cases than on held-out cases, ",
     "by more than the uncertainty of the test estimate explains. This may ",
@@ -201,6 +223,21 @@ REVIEW_LIMITATIONS <- c(
   )
 )
 
+# %% REVIEW_LIMITATIONS_SURVIVAL ----
+# What the review of a survival model cannot establish besides.
+REVIEW_LIMITATIONS_SURVIVAL <- c(
+  paste0(
+    "The integrated Brier score estimates prediction error only if censoring ",
+    "is independent of the time to the event and of the predictors (Gerds and ",
+    "Schumacher, 2006); the data cannot show whether that holds."
+  ),
+  paste0(
+    "Concordance depends on which test cases were censored and when, so it is ",
+    "not comparable between data sets with different follow-up (Uno et al., ",
+    "2011)."
+  )
+)
+
 
 # %% ReviewFinding ----
 #' ReviewFinding Class
@@ -209,7 +246,7 @@ REVIEW_LIMITATIONS <- c(
 #' One finding from `review()`: a stable code, how much it matters, the
 #' technical and plain-language accounts, and a suggestion where one exists.
 #'
-#' @field code Character \{"NO_TEST_SET", "SINGLE_SPLIT", "TEST_PRECISION", "ABSENT_TEST_CLASSES", "FOLD_VARIATION", "DIM_P_GT_N", "FEW_CASES_PER_PREDICTOR", "PRESELECTION_RISK", "CONSTANT_PREDICTIONS", "CLASS_NEVER_PREDICTED", "BASELINE_ACCURACY", "BASELINE_BALANCED_ACCURACY", "BASELINE_AUC", "BASELINE_BRIER", "BASELINE_MSE", "GENERALIZATION_GAP", "TUNING_GRID_EDGE"\}:
+#' @field code Character \{"NO_TEST_SET", "SINGLE_SPLIT", "TEST_PRECISION", "ABSENT_TEST_CLASSES", "NO_TEST_EVENTS", "FOLD_VARIATION", "DIM_P_GT_N", "FEW_CASES_PER_PREDICTOR", "PRESELECTION_RISK", "CONSTANT_PREDICTIONS", "CLASS_NEVER_PREDICTED", "BASELINE_ACCURACY", "BASELINE_BALANCED_ACCURACY", "BASELINE_AUC", "BASELINE_BRIER", "BASELINE_MSE", "BASELINE_INTEGRATED_BRIER", "BASELINE_CONCORDANCE", "GENERALIZATION_GAP", "TUNING_GRID_EDGE"\}:
 #'   Stable identifier for the kind of finding. Permanent once published.
 #' @field severity Character \{"warning", "note"\}: How much the finding
 #'   matters.
@@ -311,15 +348,16 @@ prop_review_value <- function(description) {
 #'
 #' @field algorithm Character \{"GLM", "GAM", "GLMNET", "GLMTree", "SPLS", "MARS", "LinearSVM", "RadialSVM", "CART", "Ranger", "LightCART", "LightRF", "LightGBM", "LightRuleFit", "BART", "Isotonic", "MLP", "TabNet", "KNN", "HAL", "MonotonicHAL", "LINAD", "LINADForest", "NNLS", "SuperLearner", "ModalityStacking", "ConditionalSuperLearner", "AFT", "XGBoost", "LogisticCalibration"\}:
 #'   Algorithm of the reviewed model.
-#' @field type Character \{"Regression", "Classification"\}: Kind of supervised
-#'   learning.
+#' @field type Character \{"Regression", "Classification", "Survival"\}: Kind of
+#'   supervised learning.
 #' @field description Character: Methods-style description of the model, as
 #'   `describe()` gives it.
 #' @field confidence_level Numeric (0, 1): Confidence level of every interval.
 #' @field min_cases_per_predictor Numeric (0, Inf): Cases per predictor below
 #'   which the review warns.
 #' @field sample List: Sample sizes and the number of predictors.
-#' @field class_counts Optional data.frame: Cases per class (classification).
+#' @field class_counts Optional data.frame: Cases per class (classification),
+#'   or cases with the event and censored cases (survival).
 #' @field performance data.frame: One row per metric.
 #' @field baseline Optional data.frame: One row per baseline comparison; unset
 #'   without a test set.
@@ -339,8 +377,8 @@ SupervisedReview <- schema_class(
       description = "Algorithm identifier of the reviewed model."
     ),
     type = prop_string(
-      REVIEWED_TYPES[[1L]],
-      enum = REVIEWED_TYPES,
+      SUPERVISED_TYPES[[1L]],
+      enum = SUPERVISED_TYPES,
       description = "Kind of supervised learning the reviewed model performs."
     ),
     description = prop_string(
@@ -356,7 +394,7 @@ SupervisedReview <- schema_class(
     min_cases_per_predictor = prop_float(
       10,
       exclusive_min = 0,
-      description = "Training cases per learner column (minority-class cases for classification) below which the review notes a rule-of-thumb shortfall."
+      description = "Training cases per learner column (minority-class cases for classification, cases with the event for survival) below which the review notes a rule-of-thumb shortfall."
     ),
     sample = prop_state(prop_struct(
       members = list(
@@ -394,7 +432,7 @@ SupervisedReview <- schema_class(
         cases_per_predictor = prop_float(
           0,
           min = 0,
-          description = "Training cases (minority-class cases for classification) per learner column, at the resample with the fewest."
+          description = "Training cases (minority-class cases for classification, cases with the event for survival) per learner column, at the resample with the fewest."
         )
       ),
       required = c(
@@ -413,7 +451,9 @@ SupervisedReview <- schema_class(
     )),
     class_counts = prop_state(prop_table(
       columns = list(
-        level = prop_string(description = "Outcome level."),
+        level = prop_string(
+          description = "Outcome level; for survival, 'event' or 'censored'."
+        ),
         training = prop_review_count(
           "Training cases of the level; for resampled models, the smallest over resamples.",
           nullable = FALSE
@@ -444,7 +484,7 @@ SupervisedReview <- schema_class(
           "Training minus test value (of the means, for resampled models)."
         ),
         pooled = prop_review_value(
-          "Value over all out-of-sample predictions pooled across resamples, descriptive. Set for resampled models whose test sets do not overlap, for metrics that average over cases; unset for AUC, which would rank scores from different fitted models together."
+          "Value over all out-of-sample predictions pooled across resamples, descriptive. Set for resampled models whose test sets do not overlap, for metrics that average over cases; unset for AUC and concordance, which would rank scores from different fitted models together, and for the integrated Brier score of resamples that end at different times."
         ),
         lower = prop_review_value(
           "Lower end of the confidence interval of the test value. Set for a single split only: resamples share training cases, so their results are not independent."
@@ -461,7 +501,7 @@ SupervisedReview <- schema_class(
         metric = prop_string(description = "Metric compared."),
         reference = prop_string(
           enum = REVIEW_BASELINE_REFERENCES,
-          description = "What the model is compared with: 'majority_class' always predicts the most common training class; 'chance' is the metric's chance level (1/K for balanced accuracy, 0.5 for AUC); 'training_prevalence' gives every case the training proportion of the positive class as its probability; 'training_mean' predicts the training mean. For resampled models each resample's reference is fit to its own training data."
+          description = "What the model is compared with: 'majority_class' always predicts the most common training class; 'chance' is the metric's chance level (1/K for balanced accuracy, 0.5 for AUC and concordance); 'training_prevalence' gives every case the training proportion of the positive class as its probability; 'training_mean' predicts the training mean; 'training_kaplan_meier' gives every case the Kaplan-Meier survival curve of the training cases. For resampled models each resample's reference is fit to its own training data."
         ),
         method = prop_string(
           enum = REVIEW_BASELINE_METHODS,
@@ -618,7 +658,7 @@ fmt_review_setting <- function(value) {
 
 
 # %% review_sample_line ----
-# One sentence on the sample: cases, resamples and predictors.
+# One sentence on the sample: cases, resamples, and predictors.
 review_sample_line <- function(x) {
   s <- x@sample
   resampled <- !is.null(s[["n_resamples"]])
@@ -678,8 +718,12 @@ review_sample_line <- function(x) {
     },
     " (",
     ddSci(s[["cases_per_predictor"]], decimal_places = 1L),
-    if (x@type == "Classification") " minority-class" else "",
-    " training cases per ",
+    switch(
+      x@type,
+      Classification = " minority-class training cases per ",
+      Regression = " training cases per ",
+      Survival = " training cases with the event per "
+    ),
     unit,
     ")"
   )
@@ -811,7 +855,8 @@ REVIEW_REFERENCE_TEXT <- c(
   majority_class = "most common training class",
   chance = "chance level",
   training_prevalence = "training proportion as probability",
-  training_mean = "training mean"
+  training_mean = "training mean",
+  training_kaplan_meier = "training Kaplan-Meier curve"
 )
 
 
@@ -1054,7 +1099,7 @@ method(print, SupervisedReview) <- function(
 #' Render a review as Markdown
 #'
 #' The content and order of print: the description and sample, then
-#' performance, baseline comparisons, tuning, findings and limitations, each
+#' performance, baseline comparisons, tuning, findings, and limitations, each
 #' under a heading at `level`.
 #'
 #' @param x `SupervisedReview` object.

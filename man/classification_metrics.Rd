@@ -29,7 +29,7 @@ computed.}
 
 \item{binclasspos}{Integer: Factor level position of the positive class in binary classification.}
 
-\item{calc_auc}{Logical: If TRUE, calculate AUC. May be slow in very large datasets.}
+\item{calc_auc}{Logical: If TRUE, calculate AUC. Computation time grows with the number of cases.}
 
 \item{calc_brier}{Logical: If TRUE, calculate Brier score.}
 

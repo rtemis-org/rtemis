@@ -34,9 +34,10 @@ SURVIVAL_GRID_AT_RISK <- 0.1
 survival_grid <- function(y) {
   time <- survival_time(y)
   events <- sort(time[survival_event(y) == 1])
-  # Share of cases with a time at or after each event time.
-  at_risk <- 1 -
-    findInterval(events, sort(time), left.open = TRUE) / length(time)
+  # Share of cases with a time at or after each event time. The count is
+  # divided once, so a share of exactly a tenth equals the limit.
+  before <- findInterval(events, sort(time), left.open = TRUE)
+  at_risk <- (length(time) - before) / length(time)
   within <- events[at_risk >= SURVIVAL_GRID_AT_RISK]
   if (length(within) == 0L) {
     within <- events
@@ -549,6 +550,26 @@ censoring_survival <- function(y) {
     probability[findInterval(times, distinct, left.open = before) + 1L]
   }
 } # /rtemis::censoring_survival
+
+
+# %% median_follow_up ----
+#' Median follow-up by the reverse Kaplan-Meier estimate
+#'
+#' The first time by which half of the cases would have been censored, had no
+#' event ended their follow-up (Schemper and Smith, 1996).
+#'
+#' @param y `survival_outcome` vector or `SurvivalOutcome` object.
+#'
+#' @return Numeric scalar: First observed time with a probability of being
+#'   uncensored of at most 0.5; `NA` where it stays above 0.5.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+median_follow_up <- function(y) {
+  times <- sort(unique(survival_time(y)))
+  times[censoring_survival(y)(times) <= 0.5][1L]
+} # /rtemis::median_follow_up
 
 
 # %% kaplan_meier ----

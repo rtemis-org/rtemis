@@ -356,8 +356,12 @@ method(print, VariableImportance) <- function(x, output_type = NULL, ...) {
 # of `Supervised` and `SupervisedRes`, which the type selects by position.
 SUPERVISED_TYPES <- c("Regression", "Classification", "Survival")
 
-# Tasks that `review()` and `writeup()` describe.
-REVIEWED_TYPES <- c("Regression", "Classification")
+
+# %% task_phrase ----
+# A task as it reads in a sentence: "was used for survival analysis".
+task_phrase <- function(type) {
+  if (type == "Survival") "survival analysis" else tolower(type)
+}
 
 
 # %% Supervised ----
@@ -1505,7 +1509,7 @@ desc_survival_metrics <- function(training, test = NULL, prefix = "") {
 method(desc, Supervised) <- function(x) {
   type <- x@type
   algorithm <- desc_alg(x@algorithm)
-  out <- paste0(algorithm, " was used for ", tolower(type), ".")
+  out <- paste0(algorithm, " was used for ", task_phrase(type), ".")
 
   # Preprocessing & Decomposition ----
   out <- desc_preprocessing_decomposition(
@@ -1802,8 +1806,7 @@ Classification <- schema_class(
 #' @noRd
 prop_n_calibration <- function() {
   new_property(getter = function(self) {
-    y <- self@calibration_model@y_training
-    if (is.factor(y)) length(y) else length(survival_time(y))
+    length(self@calibration_model@y_training)
   })
 } # /rtemis::prop_n_calibration
 
@@ -3546,8 +3549,7 @@ method(predict, CalibratedSurvivalRes) <- function(
 method(desc, SupervisedRes) <- function(x, metric = NULL) {
   type <- x@type
   algorithm <- desc_alg(x@algorithm)
-  # cat(algorithm, " was used for ", tolower(type), ".\n", sep = "")
-  out <- paste0(algorithm, " was used for ", tolower(type), ".")
+  out <- paste0(algorithm, " was used for ", task_phrase(type), ".")
 
   # Preprocessing & Decomposition ----
   # The configs are shared identically across all outer folds; describe from

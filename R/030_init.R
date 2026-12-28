@@ -1233,6 +1233,18 @@ describe <- new_generic("describe", "x", function(x, verbosity = 1L, ...) {
 #' diagnostic sign of possible overfitting; it is not a test of the
 #' train-test difference.
 #'
+#' **Survival models.** The headline metric is the integrated Brier score. It is
+#' compared with giving every case the Kaplan-Meier curve of the training cases,
+#' at the same times and with the same censoring weights, through a paired t
+#' interval of the per-case loss reduction. Concordance is compared with 0.5
+#' through its interval, a normal approximation with the infinitesimal jackknife
+#' standard error. The lower bound of the score is limited to 0 and the interval
+#' of concordance to \[0, 1\]. Both intervals describe the fitted model, given
+#' the censoring distribution estimated from the training cases. `@class_counts` has the cases
+#' with the event and the censored cases, and the cases-per-predictor check
+#' counts the training cases with the event. See [survival_metrics] for both
+#' metrics.
+#'
 #' **Resampled models.** Resamples share training cases, so their test
 #' results are dependent, and the review makes no interval or test from them.
 #' Every metric is reported as its mean and standard deviation over the outer
@@ -1240,16 +1252,20 @@ describe <- new_generic("describe", "x", function(x, verbosity = 1L, ...) {
 #' the review counts the resamples in which the model beat its baseline. When
 #' every case is tested once, as with k-fold resampling, pooled out-of-sample
 #' values are reported as descriptions for metrics that average over cases;
-#' AUC is not pooled, since it would rank scores from different fitted models
-#' together.
+#' AUC and concordance are not pooled, since they would rank scores from
+#' different fitted models together, nor is the integrated Brier score of
+#' resamples that end at different times.
+#'
+#' **Calibrated models.** The review of a model returned by [calibrate]
+#' describes its uncalibrated predictions.
 #'
 #' A tuned hyperparameter selected at the edge of the values searched is
 #' reported, since a better value may lie beyond it.
 #'
 #' The cases-per-predictor check counts the columns the learner received,
 #' after preprocessing and decomposition. Its threshold is a rule of thumb from
-#' logistic regression (events per variable; see References), reported for
-#' context.
+#' logistic and proportional hazards regression (events per variable; see
+#' References), reported for context.
 #'
 #' Preprocessing, decomposition, and tuning inside `train()` are fitted on the
 #' training cases of each split and only applied to its test cases. Steps
@@ -1266,9 +1282,10 @@ describe <- new_generic("describe", "x", function(x, verbosity = 1L, ...) {
 #' @param confidence_level Optional Numeric (0, 1): Confidence level of every
 #'   interval. NULL uses 0.95.
 #' @param min_cases_per_predictor Optional Numeric (0, Inf): Training cases per
-#'   learner column -- minority-class cases for classification -- below which
-#'   the review notes a shortfall. NULL uses 10, an events-per-variable rule of
-#'   thumb from logistic regression (see References).
+#'   learner column -- minority-class cases for classification, cases with the
+#'   event for survival -- below which the review notes a shortfall. NULL uses
+#'   10, an events-per-variable rule of thumb from logistic regression (see
+#'   References).
 #' @param ... Not used.
 #'
 #' @return `SupervisedReview` object, whose tables are data.frames.
@@ -1281,12 +1298,25 @@ describe <- new_generic("describe", "x", function(x, verbosity = 1L, ...) {
 #' two or more correlated receiver operating characteristic curves: a
 #' nonparametric approach. Biometrics, 44(3), 837-845.
 #'
+#' Gerds TA, Schumacher M (2006). Consistent estimation of the expected Brier
+#' score in general survival models with right-censored event times. Biometrical
+#' Journal, 48(6), 1029-1040.
+#'
 #' McNemar Q (1947). Note on the sampling error of the difference between
 #' correlated proportions or percentages. Psychometrika, 12(2), 153-157.
+#'
+#' Peduzzi P, Concato J, Feinstein AR, Holford TR (1995). Importance of events
+#' per independent variable in proportional hazards regression analysis II.
+#' Accuracy and precision of regression estimates. Journal of Clinical
+#' Epidemiology, 48(12), 1503-1510.
 #'
 #' Peduzzi P, Concato J, Kemper E, Holford TR, Feinstein AR (1996). A
 #' simulation study of the number of events per variable in logistic regression
 #' analysis. Journal of Clinical Epidemiology, 49(12), 1373-1379.
+#'
+#' Uno H, Cai T, Pencina MJ, D'Agostino RB, Wei LJ (2011). On the C-statistics
+#' for evaluating overall adequacy of risk prediction procedures with censored
+#' survival data. Statistics in Medicine, 30(10), 1105-1117.
 #'
 #' @author EDG
 #' @export
@@ -1429,6 +1459,15 @@ ai_review <- new_generic(
 #' rtemis and the packages that fitted the model, at the versions recorded
 #' when the model was trained.
 #'
+#' For a survival model, the text also states how the risk score and the
+#' survival curve arise, the times of the predictions and the last time scored,
+#' the number of events and of censored cases, the range of the observed times,
+#' and the median follow-up by the reverse Kaplan-Meier method (Schemper and
+#' Smith, 1996), where the events at a time precede the cases censored then.
+#'
+#' For a model returned by [calibrate], the text describes the uncalibrated
+#' predictions, and `@not_reported` states that.
+#'
 #' A Methods section also states the source of the data, the study design,
 #' how the outcome and predictors were measured, and anything done to the data
 #' before it was passed to rtemis. The model does not record these, so the
@@ -1459,6 +1498,9 @@ ai_review <- new_generic(
 #'
 #' McNemar Q (1947). Note on the sampling error of the difference between
 #' correlated proportions or percentages. Psychometrika, 12(2), 153-157.
+#'
+#' Schemper M, Smith TL (1996). A note on quantifying follow-up in studies of
+#' failure time. Controlled Clinical Trials, 17(4), 343-346.
 #'
 #' @author EDG
 #' @export

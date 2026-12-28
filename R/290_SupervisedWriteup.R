@@ -88,6 +88,28 @@ WRITEUP_METHOD_REFERENCES <- c(
   mcnemar = paste0(
     "McNemar Q (1947). Note on the sampling error of the difference between ",
     "correlated proportions or percentages. Psychometrika, 12(2), 153-157."
+  ),
+  graf = paste0(
+    "Graf E, Schmoor C, Sauerbrei W, Schumacher M (1999). Assessment and ",
+    "comparison of prognostic classification schemes for survival data. ",
+    "Statistics in Medicine, 18(17-18), 2529-2545."
+  ),
+  harrell = paste0(
+    "Harrell FE, Califf RM, Pryor DB, Lee KL, Rosati RA (1982). Evaluating ",
+    "the yield of medical tests. JAMA, 247(18), 2543-2546."
+  ),
+  kaplan_meier = paste0(
+    "Kaplan EL, Meier P (1958). Nonparametric estimation from incomplete ",
+    "observations. Journal of the American Statistical Association, 53(282), ",
+    "457-481."
+  ),
+  schemper = paste0(
+    "Schemper M, Smith TL (1996). A note on quantifying follow-up in studies ",
+    "of failure time. Controlled Clinical Trials, 17(4), 343-346."
+  ),
+  efron = paste0(
+    "Efron B (1977). The efficiency of Cox's likelihood function for censored ",
+    "data. Journal of the American Statistical Association, 72(359), 557-565."
   )
 )
 
@@ -145,8 +167,8 @@ WriteupSection <- schema_class(
 #'
 #' @field algorithm Character \{"GLM", "GAM", "GLMNET", "GLMTree", "SPLS", "MARS", "LinearSVM", "RadialSVM", "CART", "Ranger", "LightCART", "LightRF", "LightGBM", "LightRuleFit", "BART", "Isotonic", "MLP", "TabNet", "KNN", "HAL", "MonotonicHAL", "LINAD", "LINADForest", "NNLS", "SuperLearner", "ModalityStacking", "ConditionalSuperLearner", "AFT", "XGBoost", "LogisticCalibration"\}:
 #'   Algorithm of the model.
-#' @field type Character \{"Regression", "Classification"\}: Kind of supervised
-#'   learning.
+#' @field type Character \{"Regression", "Classification", "Survival"\}: Kind of
+#'   supervised learning.
 #' @field review `SupervisedReview`: The review the writeup draws on.
 #' @field values data.frame: One row per number in the text.
 #' @field sections List of `WriteupSection` objects, in order.
@@ -171,8 +193,8 @@ SupervisedWriteup <- schema_class(
       description = "Algorithm identifier of the model."
     ),
     type = prop_string(
-      REVIEWED_TYPES[[1L]],
-      enum = REVIEWED_TYPES,
+      SUPERVISED_TYPES[[1L]],
+      enum = SUPERVISED_TYPES,
       description = "Kind of supervised learning the model performs."
     ),
     review = prop_object(

@@ -49,6 +49,15 @@ methods are those \code{review()} used, cited in \verb{@references} together wit
 rtemis and the packages that fitted the model, at the versions recorded
 when the model was trained.
 
+For a survival model, the text also states how the risk score and the
+survival curve arise, the times of the predictions and the last time scored,
+the number of events and of censored cases, the range of the observed times,
+and the median follow-up by the reverse Kaplan-Meier method (Schemper and
+Smith, 1996), where the events at a time precede the cases censored then.
+
+For a model returned by \link{calibrate}, the text describes the uncalibrated
+predictions, and \verb{@not_reported} states that.
+
 A Methods section also states the source of the data, the study design,
 how the outcome and predictors were measured, and anything done to the data
 before it was passed to rtemis. The model does not record these, so the
@@ -85,6 +94,9 @@ nonparametric approach. Biometrics, 44(3), 837-845.
 
 McNemar Q (1947). Note on the sampling error of the difference between
 correlated proportions or percentages. Psychometrika, 12(2), 153-157.
+
+Schemper M, Smith TL (1996). A note on quantifying follow-up in studies of
+failure time. Controlled Clinical Trials, 17(4), 343-346.
 }
 \author{
 EDG

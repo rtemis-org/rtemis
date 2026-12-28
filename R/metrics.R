@@ -240,8 +240,8 @@ auc_backend_available <- function(pkg) {
 #'
 #' Get the Area under the ROC curve to assess classifier performance using pairwise concordance
 #'
-#' The first level of `true.labels` must be the positive class, and high numbers in
-#' `estimated.score` should correspond to the positive class.
+#' The first level of `true.labels` must be the positive class, and a higher
+#' `estimated.score` must indicate that class.
 #'
 #' @param estimated.score Float, Vector: Probabilities or model scores
 #' (e.g. c(.32, .75, .63), etc)
@@ -336,7 +336,7 @@ labels2int <- function(x, binclasspos = 2L) {
 #'   score); a multiclass matrix has no single score per case, so those are not
 #'   computed.
 #' @param binclasspos Integer: Factor level position of the positive class in binary classification.
-#' @param calc_auc Logical: If TRUE, calculate AUC. May be slow in very large datasets.
+#' @param calc_auc Logical: If TRUE, calculate AUC. Computation time grows with the number of cases.
 #' @param calc_brier Logical: If TRUE, calculate Brier score.
 #' @param auc_method Character: "lightAUC", "pROC", "ROCR".
 #' @param sample Optional Character \{"Training", "Validation", "Test",
@@ -629,47 +629,97 @@ survival_metrics <- function(true, predicted, true_training, sample = NULL) {
     )
   }
 
-  # Concordance ----
-  # `reverse`: a higher score means a shorter time.
-  concordance <- survival::concordancefit(
-    as_Surv(true),
-    predicted@risk_score,
-    reverse = TRUE,
-    std.err = FALSE
-  )[["concordance"]]
-
-  # Integrated Brier score ----
-  uncensored <- censoring_survival(true_training)
-  # Past the last time with a positive probability of being uncensored no
-  # weight exists.
-  defined <- uncensored(predicted@times) > 0
-  times <- predicted@times[defined]
+  scored <- scored_curves(predicted, true_training)
   SurvivalMetrics(
-    concordance = if (is.finite(concordance %||% NA_real_)) {
-      unname(concordance)
-    } else {
-      NA_real_
-    },
-    integrated_brier_score = integrated_brier_score(
+    concordance = harrell_concordance(true, predicted@risk_score)[[1L]],
+    integrated_brier_score = mean(integrated_brier_loss(
       time,
       event,
-      predicted@survival[, defined, drop = FALSE],
-      times,
-      uncensored
-    ),
-    horizon = if (length(times)) max(times),
+      scored[["survival"]],
+      scored[["times"]],
+      scored[["uncensored"]]
+    )),
+    horizon = scored[["horizon"]],
     time_unit = predicted@time_unit,
     sample = sample
   )
 } # /rtemis::survival_metrics
 
 
-# integrated_brier_score() ----
-#' Integrated Brier score with inverse probability of censoring weights
+# harrell_concordance() ----
+#' Harrell's concordance index of a risk score
 #'
-#' The Brier score counts as 0 before the first of `times`, where a step curve is
-#' 1 and a parametric curve is close to 1. From there to the last time it is integrated
-#' by the trapezoidal rule, and the integral is divided by the last time.
+#' @param true `survival_outcome` vector: Observed outcomes.
+#' @param risk_score Numeric: Risk score per case; higher means an earlier
+#'   expected event.
+#' @param se Logical: Whether to estimate the standard error, by the
+#'   infinitesimal jackknife.
+#'
+#' @return Numeric vector of length 2: the estimate, `NA` without comparable
+#'   pairs, and its standard error, `NA` unless requested.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+harrell_concordance <- function(true, risk_score, se = FALSE) {
+  # One case makes no pair, and `concordancefit()` fails on it with `std.err`.
+  if (length(risk_score) < 2L) {
+    return(c(NA_real_, NA_real_))
+  }
+  # `reverse`: a higher score means a shorter time.
+  fit <- survival::concordancefit(
+    as_Surv(true),
+    risk_score,
+    reverse = TRUE,
+    std.err = se
+  )
+  estimate <- unname(fit[["concordance"]]) %||% NA_real_
+  if (!is.finite(estimate)) {
+    return(c(NA_real_, NA_real_))
+  }
+  c(estimate, if (se) sqrt(fit[["var"]]) else NA_real_)
+} # /rtemis::harrell_concordance
+
+
+# scored_curves() ----
+#' The part of a survival prediction the Brier score covers
+#'
+#' Past the last time with a positive probability of being uncensored no
+#' censoring weight exists.
+#'
+#' @param predicted `SurvivalPrediction` object.
+#' @param true_training `survival_outcome` vector: Outcomes of the training
+#'   cases.
+#'
+#' @return Named list: `survival` and `times`, up to the last time with a
+#'   weight; `uncensored`, the `censoring_survival()` of the training cases; and
+#'   `horizon`, the last time, NULL with fewer than two times, where the
+#'   integrated Brier score is undefined.
+#'
+#' @author EDG
+#' @keywords internal
+#' @noRd
+scored_curves <- function(predicted, true_training) {
+  uncensored <- censoring_survival(true_training)
+  defined <- uncensored(predicted@times) > 0
+  times <- predicted@times[defined]
+  list(
+    survival = predicted@survival[, defined, drop = FALSE],
+    times = times,
+    uncensored = uncensored,
+    horizon = if (length(times) > 1L) max(times)
+  )
+} # /rtemis::scored_curves
+
+
+# integrated_brier_loss() ----
+#' Contribution of each case to the integrated Brier score
+#'
+#' The integrated Brier score is the mean of these values. It has inverse
+#' probability of censoring weights. The Brier score counts as 0 before the
+#' first of `times`, where a step curve is 1 and a parametric curve is close to
+#' 1. From there to the last time it is integrated by the trapezoidal rule, and
+#' the integral is divided by the last time.
 #'
 #' @param time Numeric: Observed times.
 #' @param event Numeric \{0, 1\}: Observed events.
@@ -677,14 +727,14 @@ survival_metrics <- function(true, predicted, true_training, sample = NULL) {
 #' @param times Numeric: Increasing times.
 #' @param uncensored Function: `censoring_survival()` output.
 #'
-#' @return Numeric scalar; `NA` for fewer than two times.
+#' @return Numeric vector, one value per case; `NA` for fewer than two times.
 #'
 #' @author EDG
 #' @keywords internal
 #' @noRd
-integrated_brier_score <- function(time, event, survival, times, uncensored) {
+integrated_brier_loss <- function(time, event, survival, times, uncensored) {
   if (length(times) < 2L) {
-    return(NA_real_)
+    return(rep(NA_real_, length(time)))
   }
   had_event <- outer(time, times, "<=") & event == 1
   event_free <- outer(time, times, ">")
@@ -692,12 +742,12 @@ integrated_brier_score <- function(time, event, survival, times, uncensored) {
   # Finite only where used: an event after the last time can have probability 0.
   weight_event[!is.finite(weight_event)] <- 0
   weight_free <- 1 / uncensored(times)
-  brier <- colMeans(
-    had_event *
-      survival^2 *
-      weight_event +
-      t(t(event_free * (1 - survival)^2) * weight_free)
-  )
-  sum(diff(times) * (brier[-1L] + brier[-length(brier)]) / 2) /
-    times[[length(times)]]
-} # /rtemis::integrated_brier_score
+  brier <- had_event *
+    survival^2 *
+    weight_event +
+    t(t(event_free * (1 - survival)^2) * weight_free)
+  # Trapezoidal rule: each time counts half of each interval it bounds.
+  widths <- diff(times)
+  share <- (c(widths, 0) + c(0, widths)) / 2
+  as.numeric(brier %*% share) / times[[length(times)]]
+} # /rtemis::integrated_brier_loss

@@ -1067,8 +1067,6 @@ test_that("unsupported survival runs name what is supported", {
   )
   model <- train_survival(dat_train, "CART", dat_test = dat_test)
   for (refused in list(
-    \() review(model),
-    \() writeup(model),
     \() explain(model, features(dat_test)),
     \() conformal(model, dat_test)
   )) {
